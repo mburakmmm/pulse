@@ -357,6 +357,7 @@ Bağımlılık: `v0.4.0`.
 - [x] W3C fixture/fuzz/property testleri [CI run #26](https://github.com/mburakmmm/pulse/actions/runs/46173369982) ile dört platformda geçti. Yerel 2.2.107 denetimi de iki backend'de başarılı.
 - [x] İki eşzamanlı isteğin trace ID, parent span ID, sampled biti ve vendor state'i ayrı kalıyor.
 - [x] Baggage metrik etiketlerine ve izin verilmeyen taşıyıcıya sızmıyor.
+- [x] Faz 5 kapanışı [CI run #28](https://github.com/mburakmmm/pulse/actions/runs/46465182665) ile doğrulandı. Dört platformda QBE ve LLVM başarılı.
 
 ### `v0.6.0` — Faz 6: sampling ve span processors
 

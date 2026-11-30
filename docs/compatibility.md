@@ -359,6 +359,20 @@ The loopback probe still returns `serve-returned` on both backends.
 `TaskLocal[int]` still reports `TypeMismatch`. These behaviors remain
 documented in the [limitation register](nox-limitations.md).
 
+## Phase 5 context isolation and process propagation
+
+On macOS ARM64 with the pinned NOX 2.2.126 release, two overlapping request
+tasks retained distinct context and parent chains in ten runs per backend
+with four configured workers. The real loopback client and server passed
+on QBE and LLVM. The server received only the allowed Baggage entry.
+The response carried the propagated trace context, and its headers and
+metrics output satisfied the Baggage privacy assertions.
+
+[CI run #28](https://github.com/mburakmmm/pulse/actions/runs/46465182665)
+passed all nine jobs for `e2c368de8261accf2f0aea8075dbf8d475c8f9e1`. The
+QBE and LLVM core runs on all four platforms included the isolation test,
+the loopback process test and the compiling HTTP example.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

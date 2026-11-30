@@ -416,6 +416,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 5 — W3C Baggage | `NOX-STR-002` on 2.2.70, fixed upstream and verified on 2.2.107 | NUL comparison fixture and byte-length based header validation |
 | Phase 5 — W3C conformance vectors | `NOX-TYPE-004` on 2.2.70 and 2.2.107 | Direct checker reproducer and nested guard in the fixture runner |
 | Phase 5 — NOX 2.2.126 pin | `NOX-TYPE-002`, `NOX-TYPE-004` and `NOX-STR-002` verified fixed | Positive two-backend regression gates in core CI |
+| Phase 5 — context isolation and process propagation | No new NOX limitation observed | `trace_context_isolation_test.nox` with four configured workers and `run-trace-propagation-integration.sh` on QBE and LLVM |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.
