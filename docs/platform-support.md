@@ -6,11 +6,12 @@ compiler and both required backends.
 
 ## Matrix evidence
 
-NOX 2.2.70 passed all required jobs in
-[CI run #23](https://github.com/mburakmmm/pulse/actions/runs/45762058875)
-on commit `30844e3675cda184dc2d5c766ed6b18e45104f32`. Each core job
-includes tracing, local exporter and traceparent tests and the NOX framework
-regressions. The Unix capability jobs include hook policy verification.
+NOX 2.2.126 passed all nine jobs in
+[CI run #27](https://github.com/mburakmmm/pulse/actions/runs/46459120337)
+on commit `228b96d171f2f660ce532db76f262015b1b78a9a`. The core jobs include
+tracing, W3C conformance, signed-zero series keys, and the NOX optional
+narrowing and NUL equality probes. The Unix capability jobs include hook
+policy verification.
 
 | Target | Core suite | Extended capability audit | Remote evidence |
 |---|---|---|---|

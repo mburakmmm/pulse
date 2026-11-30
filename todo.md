@@ -804,3 +804,5 @@ Commit/tag:
 - [x] Yeni sürüm ve kaynak SHA'sı sabitlendi. macOS ARM64 arşivi sağlama toplamıyla doğrulandı.
 - [x] `NOX-TYPE-004` (2.2.114), `NOX-TYPE-002` (2.2.117) ve `NOX-STR-002` (2.2.77) pozitif QBE ve LLVM testlerine bağlandı.
 - [x] Tam bayt karşılaştırmasının ortaya çıkardığı signed zero seri anahtarı uyumsuzluğu skaler float ve float dizileri için düzeltildi.
+- [x] Yerel çekirdek testleri ve yetenek denetimleri macOS ARM64 üzerinde QBE ve LLVM ile geçti.
+- [x] [CI run #27](https://github.com/mburakmmm/pulse/actions/runs/46459120337) ile dört platform ve dokuz iş doğrulandı.

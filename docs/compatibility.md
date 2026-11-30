@@ -347,6 +347,14 @@ in the portable core suite. Byte-aware equality exposed a signed-zero mismatch
 in Pulse's metric series keys. Pulse canonicalizes signed zero in both scalar
 and array float keys.
 
+The local macOS ARM64 core suite passed with QBE and LLVM, including the
+downstream package alias probe. The runtime, type, backend-transfer and
+HTTP/TLS capability audits also passed locally.
+
+[CI run #27](https://github.com/mburakmmm/pulse/actions/runs/46459120337)
+passed all nine jobs for `228b96d171f2f660ce532db76f262015b1b78a9a`.
+QBE and LLVM passed on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 The loopback probe still returns `serve-returned` on both backends.
 `TaskLocal[int]` still reports `TypeMismatch`. These behaviors remain
 documented in the [limitation register](nox-limitations.md).
