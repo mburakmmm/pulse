@@ -1,19 +1,19 @@
 # NOX compatibility audit
 
-The current compiler pin is NOX 2.2.70. See the
-[pin migration audit](nox-upgrade-analysis-2.2.70.md) for baseline evidence and
+The current compiler pin is NOX 2.2.126. See the
+[pin migration evidence](#pin-migration--nox-22126) for local verification and
 the [platform matrix](platform-support.md) for remote evidence.
 
 ## Selected baseline
 
 | Item | Value | Evidence |
 |---|---|---|
-| Published NOX release | `2.2.70` | Official `v2.2.70` release |
-| Exact source commit | `4dc061f8c8443f8575092c2652d1109b6f4697e9` | Release tag and compiler build identity |
+| Published NOX release | `2.2.126` | Official `v2.2.126` release |
+| Exact source commit | `2dae3dc90efb98608c61061fe3f5c51f66638176` | Release tag and compiler build identity |
 | Compiler build identity | same commit | `noxc version --build-info` |
-| Audited compiler SHA-256 | `902f7c439b861282c1f7ce50b301e531c3842a079e09e53fa2a8a4ecd2a10acb` | Installed macOS ARM64 binary |
+| Audited compiler SHA-256 | `a777a91e4c29be6909688df51ea97bb97e7d95ba79a42f7460b9d8f41f8deb90` | Official macOS ARM64 release binary |
 | Compiler toolchain | Zig `0.16.0`, `aarch64-macos`, `ReleaseFast` | build-info output |
-| Test installation | Existing compiler locally, checksum-verified release archives in CI | System installation untouched |
+| Test installation | Isolated, checksum-verified release archives locally and in CI | System installation untouched |
 | Profile | `hosted` | Required for clock, network, filesystem and secure entropy |
 | Locally tested backends | LLVM and QBE | 10-file smoke suite plus capability audits |
 | CI targets | macOS ARM64, Linux x64, Linux ARM64, Windows x64 | See platform matrix for the tested revision |
@@ -306,11 +306,11 @@ NOX 2.2.70. The core matrix exercised QBE and LLVM on four platforms.
 The same fixtures, property tests and fuzz cases passed on both backends
 with NOX 2.2.107 on macOS ARM64.
 
-The [optional elif narrowing issue](nox-limitations.md#nox-type-004--an-elif-guard-does-not-narrow-an-optional-argument)
-reproduces with `noxc check` on 2.2.70 and 2.2.107. The fixture runner
-uses a nested guard that compiles on both versions.
+The initial fixture runner used a nested guard for the
+[optional elif narrowing issue](nox-limitations.md#nox-type-004--an-elif-guard-does-not-narrow-an-optional-argument).
+The 2.2.126 pin supports the direct `elif` branch.
 
-## Latest release audit — NOX 2.2.107
+## Historical release audit — NOX 2.2.107
 
 On 2026-11-28, the installed macOS ARM64 compiler reported the
 [latest published release](https://github.com/mburakmmm/nox-lang/releases/tag/v2.2.107)
@@ -331,9 +331,25 @@ corrections reflect behavior that predates the current Pulse pin.
 | `http_serve_return_order.nox.txt` | Both 2.2.107 backends returned `serve-returned` over loopback. |
 | Upstream `divergence_pool_run.nox` and `mn_shared_list.nox` | Both backends passed on both pins. The shared-list output matches the upstream golden with four configured workers. |
 
-This is local macOS ARM64 evidence. The four-platform CI matrix is still
-pinned to 2.2.70. The [NOX limitation register](nox-limitations.md) records the
-remaining design boundaries and the containment used with that pin.
+At the time of this audit the four-platform CI matrix used 2.2.70.
+
+## Pin migration — NOX 2.2.126
+
+The [2.2.107–2.2.126 source comparison](https://github.com/mburakmmm/nox-lang/compare/v2.2.107...v2.2.126)
+includes the 2.2.114 `elif` narrowing fix, the 2.2.117 module-level raising
+guard fix, and continued self-hosting and Windows build work.
+Pulse uses the published compiler's default checker and code generator.
+
+The official macOS ARM64 archive passed SHA-256 verification. The standalone
+probes printed `value` for `elif` narrowing, `7` for the raising guard, and
+`3 / False` for NUL-aware equality on QBE and LLVM. All three probes now run
+in the portable core suite. Byte-aware equality exposed a signed-zero mismatch
+in Pulse's metric series keys. Pulse canonicalizes signed zero in both scalar
+and array float keys.
+
+The loopback probe still returns `serve-returned` on both backends.
+`TaskLocal[int]` still reports `TypeMismatch`. These behaviors remain
+documented in the [limitation register](nox-limitations.md).
 
 ## Remaining audit work
 

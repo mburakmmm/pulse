@@ -74,10 +74,9 @@ clock.monotonic_ns = 2
 child.end()
 child_snapshot: SpanSnapshot = require_snapshot(child)
 parent_id: SpanId | None = child_snapshot.parent_span_id
-if parent_id is not None:
-    nox.test.assert_eq_str(parent_id.value, "0000000000000001", "parent ID was copied at start")
-else:
+if parent_id is None:
     raise TelemetryError("child did not retain a parent ID")
+nox.test.assert_eq_str(parent_id.value, "0000000000000001", "parent ID was copied at start")
 nox.test.assert_eq_str(child_snapshot.context.trace_id.value, "00000000000000000000000000000001", "child retains the trace ID")
 nox.test.assert_eq_str(child_snapshot.context.span_id.value, "0000000000000002", "child gets its own span ID")
 nox.test.assert_eq_str(child_snapshot.context.tracestate, "vendor=opaque", "child preserves opaque tracestate")

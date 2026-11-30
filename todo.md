@@ -673,7 +673,7 @@ Bu liste her PR/commit için uygulanır:
 
 | Risk | Etki | Azaltma / karar kapısı | Durum |
 |---|---|---|---|
-| NOX API'leri plan metninden farklı olabilir | Compile/runtime hatası | 2.2.70 exact build-info pin + compiling smoke | Azaltıldı / upgrade başına audit |
+| NOX API'leri plan metninden farklı olabilir | Compile/runtime hatası | 2.2.126 exact build-info pin + compiling smoke | Azaltıldı / upgrade başına audit |
 | Formatter regresyonu generic veya binary kaynak semantiğini bozabilir | Kamu API kaynakları bozulur | check→fmt→check capability fixtures | Kapatıldı / regresyon kapısı aktif |
 | Pass-only class formatter gövdeyi siliyordu (`NOX-FMT-004`) | Format sonrası geçersiz kaynak | Pozitif check → format → check regresyonu | 2.2.38'de kapalı |
 | Optional float class state codegen olmuyordu (`NOX-CODEGEN-001`) | Histogram empty min/max temsili build'i durdurur | Pozitif QBE ve LLVM build regresyonu | 2.2.38'de kapalı |
@@ -798,3 +798,9 @@ Commit/tag:
 - [x] Kurulu derleyici, son yayımlanan tag ve kaynak commit eşleştirildi. macOS ARM64 üzerinde LLVM ve QBE yetenek denetimleri geçti.
 - [x] NUL karşılaştırması 2.2.77 kaynak düzeltmesine bağlandı ve 2.2.107 üzerinde kapalı olarak doğrulandı. 2.2.70 CI pini için önlem korunuyor.
 - [x] Hosted QBE zamanlayıcısı, worker girişine göre modül durumu ve devam eden tasarım sınırları [limitasyon kaydında](docs/nox-limitations.md) güncellendi.
+
+#### NOX 2.2.126 entegrasyonu — 2026-11-30
+
+- [x] Yeni sürüm ve kaynak SHA'sı sabitlendi. macOS ARM64 arşivi sağlama toplamıyla doğrulandı.
+- [x] `NOX-TYPE-004` (2.2.114), `NOX-TYPE-002` (2.2.117) ve `NOX-STR-002` (2.2.77) pozitif QBE ve LLVM testlerine bağlandı.
+- [x] Tam bayt karşılaştırmasının ortaya çıkardığı signed zero seri anahtarı uyumsuzluğu skaler float ve float dizileri için düzeltildi.

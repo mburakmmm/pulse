@@ -15,7 +15,7 @@ def write_series_attribute(writer: Writer, entry: AttributeEntry) -> None:
             item.sint(3, int_value)
         case AttributeValue.Float(float_value):
             item.varint(2, 3)
-            item.double(3, float_value)
+            item.double(3, 0.0 if float_value == 0.0 else float_value)
         case AttributeValue.Text(text_value):
             item.varint(2, 4)
             item.string(3, text_value)
@@ -30,7 +30,7 @@ def write_series_attribute(writer: Writer, entry: AttributeEntry) -> None:
         case AttributeValue.FloatArray(float_values):
             item.varint(2, 7)
             for float_item in float_values:
-                item.double(3, float_item)
+                item.double(3, 0.0 if float_item == 0.0 else float_item)
         case AttributeValue.TextArray(text_values):
             item.varint(2, 8)
             for text_item in text_values:

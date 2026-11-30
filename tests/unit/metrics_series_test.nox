@@ -31,6 +31,9 @@ nox.test.assert_true(empty_bool_array_key != empty_int_array_key, "empty homogen
 zero_key: str = canonical_series_key(snapshot_attributes({"v": AttributeValue.Float(0.0)}, default_attribute_limits(), True))
 negative_zero_key: str = canonical_series_key(snapshot_attributes({"v": AttributeValue.Float(float("-0.0"))}, default_attribute_limits(), True))
 nox.test.assert_eq_str(zero_key, negative_zero_key, "series identity follows NOX equality for signed zero")
+array_zero_key: str = canonical_series_key(snapshot_attributes({"v": AttributeValue.FloatArray([1.0, 0.0])}, default_attribute_limits(), True))
+array_negative_zero_key: str = canonical_series_key(snapshot_attributes({"v": AttributeValue.FloatArray([1.0, float("-0.0")])}, default_attribute_limits(), True))
+nox.test.assert_eq_str(array_zero_key, array_negative_zero_key, "signed zero is normalized within float arrays")
 
 nul_key: str = canonical_series_key(snapshot_attributes({"v": AttributeValue.Text("a" + chr(0) + "b")}, default_attribute_limits(), True))
 plain_key: str = canonical_series_key(snapshot_attributes({"v": AttributeValue.Text("ab")}, default_attribute_limits(), True))

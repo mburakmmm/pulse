@@ -22,11 +22,10 @@ for row in vectors("fixtures/w3c/traceparent.tsv", 3):
     context: SpanContext | None = extract_traceparent({"TrAcEpArEnT": row[1]})
     if row[2] == "!":
         nox.test.assert_true(context is None, row[0])
+    elif context is not None:
+        nox.test.assert_eq_str(format_traceparent(context), row[2], row[0])
     else:
-        if context is not None:
-            nox.test.assert_eq_str(format_traceparent(context), row[2], row[0])
-        else:
-            raise TelemetryError("expected valid traceparent: " + row[0])
+        raise TelemetryError("expected valid traceparent: " + row[0])
 
 for row in vectors("fixtures/w3c/tracestate.tsv", 3):
     state: str | None = normalize_tracestate(row[1])

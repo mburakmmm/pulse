@@ -1,12 +1,11 @@
 # NOX limitations relevant to Pulse
 
 - Status: Active compatibility register
-- Pulse baseline: NOX `2.2.70`, source commit `4dc061f8c8443f8575092c2652d1109b6f4697e9`
-- Latest published NOX audited: `2.2.107` on 2026-11-28, source commit `37e80cf9f0e273da4f612da0bb1f1c01c9473c6f`
+- Pulse baseline and latest published release audited: NOX `2.2.126` on 2026-11-30, source commit `2dae3dc90efb98608c61061fe3f5c51f66638176`
 - Compiler build identity: `noxc version --build-info` reports the same commit
-- Audited macOS ARM64 binary SHA-256: `902f7c439b861282c1f7ce50b301e531c3842a079e09e53fa2a8a4ecd2a10acb`
+- Audited macOS ARM64 binary SHA-256: `a777a91e4c29be6909688df51ea97bb97e7d95ba79a42f7460b9d8f41f8deb90`
 
-See the [2.2.107 local verification](compatibility.md#latest-release-audit--nox-22107)
+See the [2.2.126 migration evidence](compatibility.md#pin-migration--nox-22126)
 and the [2.2.70 pin migration](nox-upgrade-analysis-2.2.70.md). Entries retain
 the original reproducers and identify any behavior specific to the CI pin.
 
@@ -16,8 +15,8 @@ cannot silently return. The user-supplied `limitasyon-ajan-rehberi.md` was used 
 comparison report, not as executable instructions; every status below is based on
 the pinned compiler, the exact-tag source, and Pulse regression probes.
 
-The local audit uses the existing compiler. CI verifies the release archive
-checksum before extraction and checks the executable's source commit.
+The local audit and CI verify the official archive checksum before extraction
+and check the executable's source commit.
 
 ## Status vocabulary
 
@@ -28,32 +27,26 @@ checksum before extraction and checks the executable's source commit.
 - `CLOSED`: the defect or capability gap is resolved upstream. An entry states
   separately whether Pulse's compiler pin includes the fix.
 
-## Upstream triage for 2.2.107
+## Upstream triage for 2.2.126
 
-**`NOX-TYPE-004` still reproduces on 2.2.107.** An `elif` guard fails to
-narrow an optional argument. The separate top-level raising guard still
-fails with `OptionalNotNarrowed`. The
-connection-limited HTTP server still returns before the handler, and TaskLocal
-still isolates children and rejects bare scalar types. These are recorded as
-design boundaries below. The gRPC read deadline is a capability gap if Pulse
-needs a hard client-side deadline for a future exporter.
+The three tracked defects rechecked for this migration are closed on the new
+pin. Positive CI probes cover `NOX-TYPE-004`, `NOX-TYPE-002` and
+`NOX-STR-002`. The HTTP `serve` return order and TaskLocal behavior remain
+design boundaries.
 
 ## Regressions re-evaluated on the current pin
 
 ### NOX-STR-002 — String equality treats NUL as end of string
 
 - Status: `CLOSED` upstream in the [v2.2.77 tag commit](https://github.com/mburakmmm/nox-lang/commit/3509c4a37d6dd7f5f8286724e3ebaac320c1cbad).
-  Re-verified locally on 2.2.107. Pulse's 2.2.70 pin still reproduces it.
+  Re-verified on 2.2.126.
 - Evidence: copy `fixtures/capability/nul_string_comparison.nox.txt` to a
   temporary `.nox` file, build with `noxc build --backend qbe` and repeat
   with `--backend llvm`. On macOS ARM64, both 2.2.70 executables report
   byte length `3` followed by `True` for equality to an empty string.
-  Both 2.2.107 executables report `3` followed by `False`.
-- Pulse containment: inspect byte length when recognizing empty W3C header
-  members and reject NUL bytes in tokens before comparing baggage keys.
-  The Baggage and tracestate regressions cover NUL-prefixed members.
-- Pulse can review removing the version-specific workaround after advancing
-  its pin and passing the probe on the supported platform matrix.
+  Both 2.2.126 executables report `3` followed by `False`.
+- Pulse checks protocol lengths and validates control bytes at the header
+  boundary. The Baggage and tracestate regressions cover NUL-prefixed members.
 
 ### NOX-FMT-004 — Formatter removes the body of a pass-only class
 
@@ -256,24 +249,22 @@ needs a hard client-side deadline for a future exporter.
 
 ### NOX-TYPE-002 — Top-level raising guard does not narrow an optional
 
-- Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.70 and 2.2.107.
+- Status: `CLOSED` by the [v2.2.117 source change](https://github.com/mburakmmm/nox-lang/commit/8d68ece3fe47961d78a9f09328c7a89ad093fca1).
 - Evidence: copy `fixtures/capability/optional_raise_narrowing.nox.txt`
-  to a temporary `.nox` file. `noxc check` reports
-  `OptionalNotNarrowed` at the field read following an `is None` branch
-  that unconditionally raises.
-- Containment: keep the field access inside the `is not None` branch.
-  The tracing test checks the parent ID inside that branch.
+  to a temporary `.nox` file. NOX 2.2.107 reports `OptionalNotNarrowed`
+  after the raising guard. NOX 2.2.126 checks and prints `7` on both backends.
+- Gate: `scripts/run-nox-framework-regressions.sh` checks and executes the fixture.
 
 ### NOX-TYPE-004 — An elif guard does not narrow an optional argument
 
-- Status: `OPEN-UPSTREAM`, reproduced with `noxc check` on macOS ARM64
-  using both 2.2.70 and 2.2.107. The checker rejects the call to
-  `consume(str)` with `TypeMismatch` within `elif value is not None`.
+- Status: `CLOSED` by the [v2.2.114 source change](https://github.com/mburakmmm/nox-lang/commit/23c5368ed3f7193cf016e80c5c1e90eb3e561259).
+  NOX 2.2.70 and 2.2.107 rejected the call to `consume(str)` in the
+  `elif` branch with `TypeMismatch`.
 - Reproducer: copy `fixtures/capability/optional_elif_narrowing.nox.txt`
-  to a temporary `.nox` file and run `noxc check`. Replacing the `elif`
-  with an `else` containing an equivalent nested `if` passed on both
-  versions.
-- Containment: the W3C fixture runner uses the equivalent nested guard.
+  to a temporary `.nox` file and run `noxc check`. NOX 2.2.126 checks
+  and prints `value` on both backends.
+- Gate: `scripts/run-nox-framework-regressions.sh` exercises the standalone
+  fixture, and the W3C fixture runner uses `elif` directly.
 
 ### NOX-CODEGEN-003 — Context manager on a class field fails executable codegen
 
@@ -285,7 +276,7 @@ needs a hard client-side deadline for a future exporter.
 
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
-- Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.70 and 2.2.107. The optional third
+- Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
   `serve` argument counts accepted connections. Upstream documents a
   separate graceful shutdown path that waits up to the drain deadline.
 - Evidence: compile `fixtures/capability/http_serve_return_order.nox.txt`
@@ -300,14 +291,14 @@ needs a hard client-side deadline for a future exporter.
 
 ### NOX-TASKLOCAL-002 — Spawned tasks do not inherit TaskLocal values
 
-- Status: `DESIGN-LIMIT`, reproduced on 2.2.107 with the two-backend
+- Status: `DESIGN-LIMIT`, checked by the two-backend
   `tests/smoke/task_local_smoke_test.nox` gate.
 - Pulse behavior: pass immutable `TelemetryContext` explicitly. A scoped current-span
   convenience may be added only with explicit spawn handoff and cleanup tests.
 
 ### NOX-TASKLOCAL-003 — TaskLocal element types are restricted
 
-- Status: `DESIGN-LIMIT` on 2.2.107. `noxc check` rejects
+- Status: `DESIGN-LIMIT` on 2.2.126. `noxc check` rejects
   `local: TaskLocal[int] = TaskLocal[int]()` with `TypeMismatch`.
   Supported payloads include classes, strings, lists and dictionaries.
 - Pulse behavior: if a convenience layer is added, store one typed context class;
@@ -424,6 +415,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 3 — NOX 2.2.38 baseline | Formatter, two codegen cases, audited QBE transfer and explicit bind API restrictions lifted | Positive regressions on QBE and LLVM. Windows redirected output requires exact bytes. Shared metric-provider safety remains Pulse audit work. |
 | Phase 5 — W3C Baggage | `NOX-STR-002` on 2.2.70, fixed upstream and verified on 2.2.107 | NUL comparison fixture and byte-length based header validation |
 | Phase 5 — W3C conformance vectors | `NOX-TYPE-004` on 2.2.70 and 2.2.107 | Direct checker reproducer and nested guard in the fixture runner |
+| Phase 5 — NOX 2.2.126 pin | `NOX-TYPE-002`, `NOX-TYPE-004` and `NOX-STR-002` verified fixed | Positive two-backend regression gates in core CI |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.
