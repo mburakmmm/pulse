@@ -1,0 +1,6 @@
+protocol Policy:
+    def decide(self) -> bool:
+        pass
+
+def create(value: int, policy: Policy | None = None) -> int:
+    return value

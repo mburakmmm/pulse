@@ -123,5 +123,8 @@ class RecordingTracerProvider(TracerProvider):
         scope: InstrumentationScope = InstrumentationScope(name, version, schema_url, {}, self.attribute_limits)
         return RecordingTracer(scope, self.clock, self.ids, self.attribute_limits, self.record_limits, self.resource, self.sampler)
 
-def new_recording_tracer_provider(attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None, sampler: Sampler | None = None) -> RecordingTracerProvider:
+def new_recording_tracer_provider(attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None) -> RecordingTracerProvider:
+    return RecordingTracerProvider(SystemClock(), SecureSpanIdSource(), attribute_limits, record_limits, resource)
+
+def new_sampling_tracer_provider(sampler: Sampler, attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None) -> RecordingTracerProvider:
     return RecordingTracerProvider(SystemClock(), SecureSpanIdSource(), attribute_limits, record_limits, resource, sampler)

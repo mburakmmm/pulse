@@ -178,8 +178,9 @@ remain outside this phase's coverage.
 
 ## Head sampling
 
-Pass a `Sampler` as the final argument to `new_recording_tracer_provider`
-or `RecordingTracerProvider`. `start_span` applies the sampler.
+Pass a `Sampler` as the first argument to `new_sampling_tracer_provider`,
+or as the final argument to `RecordingTracerProvider` when supplying a clock
+and ID source. `start_span` applies the sampler.
 `RecordingTracer.start_span_with_kind` applies it when instrumentation
 supplies an explicit span kind. Existing providers without a sampler and
 explicit `start_recording_span` calls retain their original behavior.

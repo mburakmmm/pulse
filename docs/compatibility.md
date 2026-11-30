@@ -373,6 +373,24 @@ passed all nine jobs for `e2c368de8261accf2f0aea8075dbf8d475c8f9e1`. The
 QBE and LLVM core runs on all four platforms included the isolation test,
 the loopback process test and the compiling HTTP example.
 
+## Head sampling evidence
+
+On NOX 2.2.126, the QBE and LLVM sampling unit tests cover finite ratio
+validation, independent SHA-256 vectors, both ratio endpoints, and the
+root, local and remote branches of ParentBased. They check that dropped
+spans retain a valid outbound context and that record-only snapshots stay
+local. The existing trace lifecycle and export suites cover the provider
+path without a configured sampler.
+
+The [optional conditional expression reproducer](nox-limitations.md#nox-type-005--conditional-expressions-reject-optional-branch-types)
+reports `TypeMismatch`. ParentBased selects optional delegates through
+ordinary branches.
+
+The [optional protocol argument reproducer](nox-limitations.md#nox-type-006--an-omitted-optional-protocol-argument-fails-inference)
+fails type inference for an imported factory when its optional sampler is
+omitted. The legacy factory keeps its original signature. The separate
+sampling factory takes a required sampler and is exercised by the unit tests.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

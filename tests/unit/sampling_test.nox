@@ -10,7 +10,7 @@ from core.limits import default_attribute_limits, default_record_limits
 from exporters.interface import SpanExporter, export_ended_span
 from exporters.trace_console import ConsoleSpanExporter
 from exporters.trace_memory import InMemorySpanExporter
-from tracing.provider import RecordingTracer, RecordingTracerProvider
+from tracing.provider import RecordingTracer, RecordingTracerProvider, new_sampling_tracer_provider
 from tracing.sampler import AlwaysOff, AlwaysOn, ParentBased, TraceIdRatioBased
 from tracing.traceparent import format_traceparent
 
@@ -120,3 +120,8 @@ nox.test.assert_true(sampled.is_recording() and context_of(sampled).trace_flags 
 sampled.end()
 nox.test.assert_true(export_succeeded(export_ended_span(sampled, spy)), "sampled snapshot is exported")
 nox.test.assert_eq_int(spy.calls, 1, "one sampled span reaches the exporter")
+
+factory: RecordingTracerProvider = new_sampling_tracer_provider(AlwaysOff(), default_attribute_limits(), default_record_limits())
+factory_span: Span = factory.get_tracer("sampling", None, None).start_span("factory", empty_context())
+nox.test.assert_true(not factory_span.is_recording(), "public sampled provider factory applies its policy")
+factory_span.end()

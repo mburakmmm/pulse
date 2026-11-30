@@ -370,6 +370,7 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] TraceIdRatioBased: `[0,1]`, SHA-256 ile deterministik trace-ID eşlemesi.
 - [x] ParentBased: local/remote sampled kararları ve dört dal için override.
 - [x] Non-recording span'ın geçerli propagation context'i.
+- [x] Conditional expression ve optional protocol inference sınırları `NOX-TYPE-005` ve `NOX-TYPE-006` olarak kaydedildi.
 - [ ] Simple processor exporter timeout ve safe diagnostics.
 - [ ] Bounded batch queue ve açık ownership transferi.
 - [ ] Queue capacity, max batch, scheduled delay, export/shutdown timeout.

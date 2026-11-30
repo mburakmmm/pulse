@@ -284,6 +284,19 @@ design boundaries.
 - Pulse containment: the parent sampler selects optional delegates through
   ordinary branches with explicit returns.
 
+### NOX-TYPE-006 — An omitted optional protocol argument fails inference
+
+- Status: `OPEN-UPSTREAM`, reproduced on NOX 2.2.126. A caller importing
+  a function with a defaulted `Policy | None` parameter gets
+  `TypeMismatch` if that argument is omitted. The diagnostic reports an
+  uninferred type parameter named `Policy`.
+- Reproducer: copy `optional_protocol_factory.nox.txt` and
+  `optional_protocol_caller.nox.txt` from `fixtures/capability/` into a
+  temporary NOX project as `factory.nox` and `main.nox`. Run
+  `noxc check main.nox`.
+- Pulse containment: keep the existing recording provider factory signature.
+  The sampling provider factory takes its sampler as a required argument.
+
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
 - Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
@@ -427,7 +440,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 5 — W3C conformance vectors | `NOX-TYPE-004` on 2.2.70 and 2.2.107 | Direct checker reproducer and nested guard in the fixture runner |
 | Phase 5 — NOX 2.2.126 pin | `NOX-TYPE-002`, `NOX-TYPE-004` and `NOX-STR-002` verified fixed | Positive two-backend regression gates in core CI |
 | Phase 5 — context isolation and process propagation | No new NOX limitation observed | `trace_context_isolation_test.nox` with four configured workers and `run-trace-propagation-integration.sh` on QBE and LLVM |
-| Phase 6 — head sampling | `NOX-TYPE-005` on 2.2.126 | Checker reproducer and two-backend parent delegate tests |
+| Phase 6 — head sampling | `NOX-TYPE-005` and `NOX-TYPE-006` on 2.2.126 | Checker reproducers, separate sampling factory, and two-backend tests |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

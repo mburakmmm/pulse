@@ -1,0 +1,3 @@
+from factory import create
+
+print(create(7))
