@@ -347,16 +347,16 @@ Bağımlılık: `v0.4.0`.
 - [x] Malformed/oversized headers için deterministik fuzz ve güvenlik testleri. Ham byte, kontrol karakteri ve whitespace ile gizlenen limit aşımları kapsanıyor.
 - [x] Resmî W3C kaynaklarından uyarlanan fixture'lar ve parse/format round-trip property testleri CI test akışına bağlandı.
 - [x] `elif` dalında optional narrowing sorunu [NOX-TYPE-004](docs/nox-limitations.md#nox-type-004--an-elif-guard-does-not-narrow-an-optional-argument) olarak kaydedildi. 2.2.70 ve 2.2.107 ile tekrarlandı.
-- [ ] İki eşzamanlı istekte context cross-contamination testi.
-- [ ] İki NOX process arasında inject/extract testi (mümkünse).
-- [ ] Task-local kolaylığı yalnız Faz 0 kanıtı ve tüm isolation testleri varsa eklenir.
-- [ ] `examples/http_instrumentation.nox` explicit-context örneği.
+- [x] İki eşzamanlı isteği açık span'larla bekleten bağlam izolasyonu testi.
+- [x] İki ayrı NOX süreci arasında loopback HTTP ile inject/extract testi.
+- Ertelenen isteğe bağlı özellik: TaskLocal kolaylığı için inheritance, restoration ve cancellation semantiği ayrıca doğrulanacak.
+- [x] `examples/http_instrumentation.nox` explicit-context örneği.
 
 Çıkış kapısı:
 
 - [x] W3C fixture/fuzz/property testleri [CI run #26](https://github.com/mburakmmm/pulse/actions/runs/46173369982) ile dört platformda geçti. Yerel 2.2.107 denetimi de iki backend'de başarılı.
-- [ ] İki concurrent request farklı trace ID'lerle tamamen izole.
-- [ ] Baggage metrics label veya unrelated destination'a sızmıyor.
+- [x] İki eşzamanlı isteğin trace ID, parent span ID, sampled biti ve vendor state'i ayrı kalıyor.
+- [x] Baggage metrik etiketlerine ve izin verilmeyen taşıyıcıya sızmıyor.
 
 ### `v0.6.0` — Faz 6: sampling ve span processors
 
@@ -653,7 +653,7 @@ Bu liste her PR/commit için uygulanır:
 | J | QBE/LLVM deterministic parity | `v0.13.0` | `[ ]` |
 | K | Default privacy yasaklı değerler yok | Her sürüm | `[x] v0.1.0; her sürüm yeniden koşar` |
 | L | Disabled mode side-effect free | `v0.1.0` | `[x]` |
-| M | Malformed baggage bounded/safe | `v0.5.0` | `[ ]` |
+| M | Malformed baggage bounded/safe | `v0.5.0` | `[x]` |
 | N | Partial OTLP success truthful | `v0.8.0` | `[ ]` |
 | O | Resource/scope fidelity round-trip | `v0.7.0` | `[ ]` |
 

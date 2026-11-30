@@ -21,6 +21,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Added
 
+- Add an explicit HTTP instrumentation example and test concurrent context
+  isolation, two-process propagation and Baggage privacy on QBE and LLVM.
+
 - Adapted W3C propagation vectors and deterministic property and fuzz tests
   for traceparent, tracestate and Baggage on QBE and LLVM.
 

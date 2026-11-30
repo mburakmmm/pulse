@@ -126,8 +126,10 @@ bash scripts/run-http-capability-audit.sh qbe
 bash scripts/run-backend-transfer-audit.sh
 ```
 
-The portable core command includes the Phase 3 renderer gate on both LLVM and
-QBE. See [`docs/prometheus.md`](docs/prometheus.md) for its exact limitations.
+The portable core command tests Prometheus rendering, concurrent trace-context
+isolation and propagation between two NOX processes on both LLVM and QBE.
+See [`docs/prometheus.md`](docs/prometheus.md) and
+[`docs/tracing.md`](docs/tracing.md).
 
 No test result is treated as a platform claim until its remote workflow has
 actually completed. Unsupported and deferred capabilities remain explicit in

@@ -1,0 +1,51 @@
+import nox.http
+import nox.os
+from nox.http import HttpRequest, HttpResponse
+from api.context import SpanContext, TelemetryContext
+from api.metrics import Counter, Meter
+from api.tracing import SpanKind
+from core.clock import TestClock
+from core.ids import SequenceIdGenerator
+from core.limits import default_attribute_limits, default_metric_limits, default_record_limits
+from exporters.prometheus import render_metrics
+from metrics.provider import SingleOwnerMeterProvider
+from tracing.baggage import BaggageEntry
+from tracing.propagators import extract_baggage, extract_trace_context, inject_baggage, inject_trace_context
+from tracing.provider import RecordingTracer, RecordingTracerProvider
+from tracing.span import RecordingSpan
+
+def render_request_count() -> str:
+    provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+    meter: Meter = provider.get_meter("pulse.propagation", None, None)
+    counter: Counter = meter.create_counter("http.server.requests", "1", "HTTP requests")
+    counter.add(1, {})
+    return render_metrics(provider.collection_snapshot(100, 200), 4096)
+
+def handle(request: HttpRequest) -> HttpResponse:
+    try:
+        parent: SpanContext | None = extract_trace_context(request.headers)
+        baggage: list[BaggageEntry] | None = extract_baggage(request.headers)
+        if parent is None or baggage is None:
+            return HttpResponse(400, "invalid propagation", {})
+        if len(baggage) != 1 or baggage[0].key != "route" or baggage[0].value != "integration-private-value" or len(baggage[0].properties) != 0:
+            return HttpResponse(400, "unexpected baggage", {})
+        provider: RecordingTracerProvider = RecordingTracerProvider(TestClock(100, 100), SequenceIdGenerator(1, 0), default_attribute_limits(), default_record_limits())
+        tracer: RecordingTracer = provider.get_recording_tracer("pulse.propagation", None, None)
+        span: RecordingSpan = tracer.start_recording_span("GET /checkout", TelemetryContext(parent), SpanKind.Server)
+        try:
+            local: SpanContext | None = span.span_context()
+            if local is None:
+                return HttpResponse(500, "missing server context", {})
+            # Give the fixture's unrelated destination a stale header to prove it is cleared.
+            outgoing: dict[str, str] = {"Baggage": "route=integration-private-value"}
+            if not inject_trace_context(local, outgoing) or not inject_baggage(baggage, outgoing):
+                return HttpResponse(500, "injection failed", {})
+            return HttpResponse(200, render_request_count(), outgoing)
+        finally:
+            span.end()
+    finally:
+        nox.http.shutdown()
+
+port: int = int(nox.os.arg(1))
+nox.http.configure(1, 4096, 1000, 8, 1000, 0, "127.0.0.1")
+nox.http.serve(port, handle, 1)

@@ -27,6 +27,9 @@ while IFS= read -r example_file; do
       grep -Fxq "ended span checkout.validate" <<<"$output"
       grep -Fxq "span attributes 1" <<<"$output"
       ;;
+    http_instrumentation.nox)
+      grep -Fxq "forwarded trace 4bf92f3577b34da6a3ce929d0e0e4736" <<<"$output"
+      ;;
     *)
       echo "No output check for example: $example_file" >&2
       exit 1

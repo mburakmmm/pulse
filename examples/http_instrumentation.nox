@@ -1,0 +1,37 @@
+from nox.http import HttpRequest
+from api.context import SpanContext, TelemetryContext
+from api.tracing import SpanKind
+from core.errors import TelemetryError
+from core.limits import default_attribute_limits, default_record_limits
+from tracing.propagators import extract_trace_context, inject_trace_context
+from tracing.provider import RecordingTracer, new_recording_tracer_provider
+from tracing.span import RecordingSpan
+
+def inventory_headers(request: HttpRequest, tracer: RecordingTracer) -> dict[str, str]:
+    parent: TelemetryContext = TelemetryContext(extract_trace_context(request.headers))
+    server: RecordingSpan = tracer.start_recording_span("GET /checkout", parent, SpanKind.Server)
+    try:
+        current: SpanContext | None = server.span_context()
+        if current is None:
+            raise TelemetryError("missing server span context")
+        client: RecordingSpan = tracer.start_recording_span("GET /inventory", parent.with_span(current), SpanKind.Client)
+        try:
+            outgoing: dict[str, str] = {}
+            context: SpanContext | None = client.span_context()
+            if context is None or not inject_trace_context(context, outgoing):
+                raise TelemetryError("could not inject outbound trace context")
+            # In an application, send the inventory request with these headers
+            # before ending the client span.
+            return outgoing
+        finally:
+            client.end()
+    finally:
+        server.end()
+
+tracer: RecordingTracer = new_recording_tracer_provider(default_attribute_limits(), default_record_limits()).get_recording_tracer("checkout", None, None)
+incoming: HttpRequest = HttpRequest("GET", "/checkout", "", {"TraceParent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "TraceState": "vendor=opaque"})
+outgoing: dict[str, str] = inventory_headers(incoming, tracer)
+context: SpanContext | None = extract_trace_context(outgoing)
+if context is None:
+    raise TelemetryError("missing outbound trace context")
+print("forwarded trace", context.trace_id.value)

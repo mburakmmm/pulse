@@ -1,0 +1,68 @@
+import nox.test
+from nox.http import HttpRequest
+from api.context import SpanContext, TelemetryContext
+from api.tracing import Span, SpanKind, SpanSnapshot
+from core.clock import TestClock
+from core.errors import TelemetryError
+from core.ids import SequenceIdGenerator, SpanId
+from core.limits import default_attribute_limits, default_record_limits
+from tracing.provider import RecordingTracer, RecordingTracerProvider
+from tracing.propagators import extract_trace_context, inject_trace_context
+from tracing.traceparent import format_traceparent
+from tracing.span import RecordingSpan
+
+def end_and_check_parent(span: Span, expected: SpanId) -> None:
+    span.end()
+    snapshot: SpanSnapshot | None = span.take_snapshot()
+    if snapshot is None:
+        raise TelemetryError("expected an ended span")
+    parent_id: SpanId | None = snapshot.parent_span_id
+    if parent_id is None:
+        raise TelemetryError("expected a parent span ID")
+    nox.test.assert_eq_str(parent_id.value, expected.value, "span keeps its own request's parent")
+
+async def handle(request: HttpRequest, next_id: int, ready: Channel[int], resume: Channel[int]) -> str:
+    remote: SpanContext | None = extract_trace_context(request.headers)
+    if remote is None:
+        raise TelemetryError("expected an incoming parent")
+    provider: RecordingTracerProvider = RecordingTracerProvider(TestClock(100, 100), SequenceIdGenerator(1, next_id), default_attribute_limits(), default_record_limits())
+    tracer: RecordingTracer = provider.get_recording_tracer("pulse.concurrency", None, None)
+    server: RecordingSpan = tracer.start_recording_span("GET /checkout", TelemetryContext(remote), SpanKind.Server)
+    try:
+        await ready.send(1)
+        await resume.recv()
+        local: SpanContext | None = server.span_context()
+        if local is None:
+            raise TelemetryError("expected a server span context")
+        child: Span = tracer.start_span("checkout.validate", TelemetryContext(local))
+        try:
+            child_context: SpanContext | None = child.span_context()
+            if child_context is None:
+                raise TelemetryError("expected an outgoing span context")
+            outgoing: dict[str, str] = {}
+            nox.test.assert_true(inject_trace_context(child_context, outgoing), "outbound context injects")
+            nox.test.assert_eq_str(outgoing["tracestate"], remote.tracestate, "vendor state is preserved across both spans")
+            return outgoing["traceparent"]
+        finally:
+            end_and_check_parent(child, local.span_id)
+    finally:
+        end_and_check_parent(server, remote.span_id)
+        nox.test.assert_eq_str(format_traceparent(remote), request.headers["TraceParent"], "incoming parent is preserved")
+
+async def exercise() -> None:
+    ready: Channel[int] = Channel[int](2)
+    resume: Channel[int] = Channel[int](2)
+    first_request: HttpRequest = HttpRequest("GET", "/checkout", "", {"TraceParent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "TraceState": "first=opaque"})
+    second_request: HttpRequest = HttpRequest("GET", "/checkout", "", {"TraceParent": "00-11111111111111111111111111111111-2222222222222222-00", "TraceState": "second=other"})
+    first: Task[str] = spawn handle(first_request, 100, ready, resume)
+    second: Task[str] = spawn handle(second_request, 200, ready, resume)
+    # Both server spans must be active before either request creates its child.
+    await ready.recv()
+    await ready.recv()
+    await resume.send(1)
+    await resume.send(1)
+    nox.test.assert_eq_str(await first, "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000066-01", "first request retains its trace ID and sampled bit")
+    nox.test.assert_eq_str(await second, "00-11111111111111111111111111111111-00000000000000ca-00", "second request retains its trace ID and sampled bit")
+
+test: Task[None] = spawn exercise()
+await test

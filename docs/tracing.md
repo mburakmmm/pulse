@@ -159,4 +159,21 @@ the values for that destination before forwarding. If injection returns
 Baggage is handled explicitly, independently of trace-context extraction.
 Pulse does not automatically copy it into metrics, span attributes, or logs.
 
+## Explicit HTTP context
+
+The [HTTP instrumentation example](../examples/http_instrumentation.nox)
+extracts an incoming parent, starts a server span, then passes its context
+to an outbound client span. It uses route templates for span names and
+ends spans in `finally`. The example prepares headers locally.
+
+The core suite holds two request spans open together, then checks each
+outbound trace ID, parent span ID, sampled bit and vendor state. A separate
+loopback test launches two NOX executables. It verifies that a Baggage
+allowlist applies to the receiving service and that the default outbound
+policy keeps Baggage out of an unrelated carrier and metric labels.
+
+Pulse uses explicit context handoff. A task-local current-span API is
+deferred while its inheritance, restoration and cancellation semantics
+remain outside this phase's coverage.
+
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

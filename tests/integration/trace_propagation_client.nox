@@ -1,0 +1,31 @@
+import nox.os
+import nox.strings
+import nox.test
+from nox.http import HttpResponse, request
+from api.context import SpanContext, TraceFlags
+from core.errors import TelemetryError
+from core.ids import SpanId, TraceId
+from tracing.baggage import BaggageEntry, BaggageProperty
+from tracing.propagators import extract_baggage, extract_trace_context, inject_baggage, inject_trace_context
+from tracing.traceparent import format_traceparent
+
+port: str = nox.os.arg(1)
+trace: TraceId = TraceId("4bf92f3577b34da6a3ce929d0e0e4736")
+parent: SpanContext = SpanContext(trace, SpanId("00f067aa0ba902b7"), TraceFlags.Sampled, "vendor=opaque,other=value", False)
+baggage: list[BaggageEntry] = [BaggageEntry("route", "integration-private-value", [BaggageProperty("meta", "private")]), BaggageEntry("secret", "private", [])]
+headers: dict[str, str] = {}
+nox.test.assert_true(inject_trace_context(parent, headers), "client injects trace context")
+nox.test.assert_true(inject_baggage(baggage, headers, ["route"]), "client opts in to one key for the receiving process")
+response: HttpResponse = request("GET", "http://127.0.0.1:" + port + "/checkout", "", headers, 1500)
+nox.test.assert_eq_int(response.status, 200, "receiving process decoded the supplied baggage")
+returned: SpanContext | None = extract_trace_context(response.headers)
+if returned is None:
+    raise TelemetryError("missing trace context from receiving process")
+nox.test.assert_eq_str(format_traceparent(returned), "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000001-01", "server propagates the same trace with its own span ID")
+nox.test.assert_eq_str(returned.tracestate, "vendor=opaque,other=value", "vendor state crosses both process boundaries in order")
+received_baggage: list[BaggageEntry] | None = extract_baggage(response.headers)
+if received_baggage is None:
+    raise TelemetryError("malformed baggage from receiving process")
+nox.test.assert_eq_int(len(received_baggage), 0, "unrelated destination receives no baggage")
+nox.test.assert_true(nox.strings.contains(response.body, "http_server_requests_total 1"), "request is counted without baggage labels")
+nox.test.assert_true(not nox.strings.contains(response.body, "integration-private-value"), "baggage value must never reach metric output")
