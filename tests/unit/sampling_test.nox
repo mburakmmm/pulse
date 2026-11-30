@@ -1,0 +1,122 @@
+import nox.test
+from api.context import SpanContext, TelemetryContext, TraceFlags, empty_context
+from api.sampling import Sampler, SamplingDecision
+from api.tracing import Span, SpanKind, SpanSnapshot, Tracer
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import ExportResult, TelemetryError, export_succeeded
+from core.ids import SequenceIdGenerator, SpanId, TraceId
+from core.limits import default_attribute_limits, default_record_limits
+from exporters.interface import SpanExporter, export_ended_span
+from exporters.trace_console import ConsoleSpanExporter
+from exporters.trace_memory import InMemorySpanExporter
+from tracing.provider import RecordingTracer, RecordingTracerProvider
+from tracing.sampler import AlwaysOff, AlwaysOn, ParentBased, TraceIdRatioBased
+from tracing.traceparent import format_traceparent
+
+class RecordOnlySampler:
+    def should_sample(self, trace_id: TraceId, parent: SpanContext | None) -> SamplingDecision:
+        return SamplingDecision.RecordOnly
+
+class CountingExporter(SpanExporter):
+    calls: int
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def export_span(self, snapshot: SpanSnapshot) -> ExportResult:
+        self.calls += 1
+        return ExportResult.Success
+
+def make_provider(sampler: Sampler) -> RecordingTracerProvider:
+    return RecordingTracerProvider(TestClock(100, 100), SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits(), None, sampler)
+
+def context_of(span: Span) -> SpanContext:
+    context: SpanContext | None = span.span_context()
+    if context is None:
+        raise TelemetryError("expected a propagation context")
+    return context
+
+def sample_context(trace: TraceId, sampled: bool, remote: bool) -> SpanContext:
+    flags: TraceFlags = TraceFlags.Default
+    if sampled:
+        flags = TraceFlags.Sampled
+    return SpanContext(trace, SpanId("00f067aa0ba902b7"), flags, "vendor=opaque", remote)
+
+low: TraceId = TraceId("00000000000000000000000000000003")
+high: TraceId = TraceId("00000000000000000000000000000001")
+half: TraceIdRatioBased = TraceIdRatioBased(0.5)
+nox.test.assert_true(half.should_sample(low, None) == SamplingDecision.RecordAndSample, "independent SHA-256 vector falls below half")
+nox.test.assert_true(half.should_sample(high, None) == SamplingDecision.Drop, "independent SHA-256 vector exceeds half")
+nox.test.assert_true(TraceIdRatioBased(0.05).should_sample(low, None) == SamplingDecision.Drop, "lower probability excludes a trace sampled at half")
+nox.test.assert_true(TraceIdRatioBased(0.9).should_sample(high, None) == SamplingDecision.RecordAndSample, "higher probability includes a trace excluded at half")
+nox.test.assert_true(half.should_sample(high, sample_context(high, True, True)) == SamplingDecision.Drop, "ratio sampler ignores the parent flag")
+nox.test.assert_true(TraceIdRatioBased(0.0).should_sample(low, None) == SamplingDecision.Drop, "zero ratio drops")
+nox.test.assert_true(TraceIdRatioBased(1.0).should_sample(high, None) == SamplingDecision.RecordAndSample, "one ratio samples")
+
+for ratio in [-0.01, 1.01, float("nan"), float("inf")]:
+    rejected: bool = False
+    try:
+        invalid: TraceIdRatioBased = TraceIdRatioBased(ratio)
+    except TelemetryError as error:
+        rejected = True
+    nox.test.assert_true(rejected, "ratio must be finite and between zero and one")
+
+policy: ParentBased = ParentBased(half)
+nox.test.assert_true(policy.should_sample(low, None) == SamplingDecision.RecordAndSample, "root delegates to configured sampler")
+nox.test.assert_true(policy.should_sample(high, None) == SamplingDecision.Drop, "root honors ratio decision")
+for remote in [False, True]:
+    nox.test.assert_true(policy.should_sample(high, sample_context(high, True, remote)) == SamplingDecision.RecordAndSample, "sampled parent is respected")
+    nox.test.assert_true(policy.should_sample(low, sample_context(low, False, remote)) == SamplingDecision.Drop, "unsampled parent is respected")
+overrides: ParentBased = ParentBased(AlwaysOn(), AlwaysOff(), RecordOnlySampler(), RecordOnlySampler(), AlwaysOn())
+nox.test.assert_true(overrides.should_sample(low, sample_context(low, True, True)) == SamplingDecision.Drop, "remote sampled delegate")
+nox.test.assert_true(overrides.should_sample(low, sample_context(low, False, True)) == SamplingDecision.RecordOnly, "remote unsampled delegate")
+nox.test.assert_true(overrides.should_sample(low, sample_context(low, True, False)) == SamplingDecision.RecordOnly, "local sampled delegate")
+nox.test.assert_true(overrides.should_sample(low, sample_context(low, False, False)) == SamplingDecision.RecordAndSample, "local unsampled delegate")
+
+incoming: TelemetryContext = TelemetryContext(sample_context(high, True, True))
+off: Tracer = make_provider(AlwaysOff()).get_tracer("sampling", None, None)
+discarded: Span = off.start_span("discard", incoming)
+nox.test.assert_true(not discarded.is_recording(), "DROP never records")
+discarded.set_attribute("kept", AttributeValue.Boolean(True))
+sent: SpanContext = context_of(discarded)
+nox.test.assert_eq_str(format_traceparent(sent), "00-00000000000000000000000000000001-0000000000000001-00", "DROP still creates a valid local unsampled context")
+nox.test.assert_true(not sent.remote, "outgoing context is local")
+nox.test.assert_eq_str(sent.tracestate, "vendor=opaque", "DROP preserves vendor state")
+sent.trace_id.value = ""
+discarded.end()
+discarded.end()
+nox.test.assert_eq_str(context_of(discarded).trace_id.value, high.value, "DROP context is defensive and survives end")
+nox.test.assert_true(discarded.take_snapshot() is None, "DROP retains no snapshot")
+root_drop: Span = off.start_span("root-drop", empty_context())
+nox.test.assert_eq_str(format_traceparent(context_of(root_drop)), "00-00000000000000000000000000000001-0000000000000002-00", "DROP creates a valid root trace ID")
+
+recorder: RecordingTracer = make_provider(RecordOnlySampler()).get_recording_tracer("sampling", None, None)
+record_only: Span = recorder.start_span_with_kind("record-only", incoming, SpanKind.Server)
+nox.test.assert_true(record_only.is_recording(), "RECORD_ONLY keeps attributes")
+nox.test.assert_true(context_of(record_only).trace_flags == TraceFlags.Default, "RECORD_ONLY clears sampled bit")
+record_only.set_attribute("kept", AttributeValue.Boolean(True))
+record_only.end()
+snapshot: SpanSnapshot | None = record_only.take_snapshot()
+if snapshot is None:
+    raise TelemetryError("expected a record-only snapshot")
+nox.test.assert_true(not snapshot.exportable and snapshot.kind == SpanKind.Server, "record-only snapshot retains kind and opts out of export")
+nox.test.assert_eq_int(snapshot.attributes.len(), 1, "record-only attribute is available to local processors")
+memory: InMemorySpanExporter = InMemorySpanExporter(2)
+nox.test.assert_true(export_succeeded(memory.export_span(snapshot)), "direct memory export filters record-only")
+nox.test.assert_eq_int(len(memory.snapshot()), 0, "record-only snapshot is omitted from export")
+nox.test.assert_true(export_succeeded(ConsoleSpanExporter(1).export_span(snapshot)), "console filters record-only before rendering")
+
+spy: CountingExporter = CountingExporter()
+filtered: Span = recorder.start_span("filtered", incoming)
+filtered.end()
+nox.test.assert_true(export_succeeded(export_ended_span(filtered, spy)), "record-only skips the export helper without error")
+nox.test.assert_eq_int(spy.calls, 0, "helper never invokes an exporter for record-only")
+nox.test.assert_true(not export_succeeded(export_ended_span(filtered, spy)), "record-only snapshot consumption is one-shot")
+
+on: Tracer = make_provider(AlwaysOn()).get_tracer("sampling", None, None)
+sampled: Span = on.start_span("sampled", TelemetryContext(sample_context(high, False, True)))
+nox.test.assert_true(sampled.is_recording() and context_of(sampled).trace_flags == TraceFlags.Sampled, "RECORD_AND_SAMPLE overrides parent flag")
+sampled.end()
+nox.test.assert_true(export_succeeded(export_ended_span(sampled, spy)), "sampled snapshot is exported")
+nox.test.assert_eq_int(spy.calls, 1, "one sampled span reaches the exporter")

@@ -365,11 +365,11 @@ Amaç: Deterministik sampling ve bounded, truthful flush/shutdown pipeline.
 
 Bağımlılık: `v0.4.0`, `v0.5.0`.
 
-- [ ] `DROP`, `RECORD_ONLY`, `RECORD_AND_SAMPLE` sözleşmesi.
-- [ ] AlwaysOn ve AlwaysOff.
-- [ ] TraceIdRatioBased: `[0,1]`, deterministic stable trace-ID mapping.
-- [ ] ParentBased: local/remote sampled kararları.
-- [ ] Non-recording span'ın geçerli propagation context'i.
+- [x] `DROP`, `RECORD_ONLY`, `RECORD_AND_SAMPLE` sözleşmesi ve kayıt/export ayrımı.
+- [x] AlwaysOn ve AlwaysOff.
+- [x] TraceIdRatioBased: `[0,1]`, SHA-256 ile deterministik trace-ID eşlemesi.
+- [x] ParentBased: local/remote sampled kararları ve dört dal için override.
+- [x] Non-recording span'ın geçerli propagation context'i.
 - [ ] Simple processor exporter timeout ve safe diagnostics.
 - [ ] Bounded batch queue ve açık ownership transferi.
 - [ ] Queue capacity, max batch, scheduled delay, export/shutdown timeout.

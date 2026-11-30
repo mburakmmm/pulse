@@ -1,5 +1,6 @@
 import nox.strings
 from api.context import SpanContext, TelemetryContext, TraceFlags
+from api.sampling import Sampler, SamplingDecision
 from api.tracing import Span, SpanKind, Tracer, TracerProvider
 from core.attributes import snapshot_attribute_entries
 from core.clock import Clock, SystemClock
@@ -8,7 +9,7 @@ from core.ids import SecureSpanIdSource, SpanId, SpanIdSource, TraceId
 from core.limits import AttributeLimits, RecordLimits
 from core.resource import Resource, snapshot_resource
 from core.scope import InstrumentationScope
-from tracing.span import RecordingSpan
+from tracing.span import PropagationOnlySpan, RecordingSpan, copy_span_context
 
 def optional_byte_len(value: str | None) -> int:
     if value is None:
@@ -22,8 +23,9 @@ class RecordingTracer(Tracer):
     attribute_limits: AttributeLimits
     record_limits: RecordLimits
     resource: Resource
+    sampler: Sampler | None
 
-    def __init__(self, scope: InstrumentationScope, clock: Clock, ids: SpanIdSource, attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None) -> None:
+    def __init__(self, scope: InstrumentationScope, clock: Clock, ids: SpanIdSource, attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None, sampler: Sampler | None = None) -> None:
         self.scope = InstrumentationScope(scope.name, scope.version, scope.schema_url, {}, attribute_limits)
         self.scope.attributes = snapshot_attribute_entries(scope.attributes, attribute_limits)
         self.clock = clock
@@ -31,35 +33,62 @@ class RecordingTracer(Tracer):
         self.attribute_limits = attribute_limits
         self.record_limits = record_limits
         self.resource = snapshot_resource(resource, attribute_limits)
+        self.sampler = sampler
 
     def start_span(self, name: str, parent: TelemetryContext) -> Span:
 
-        return self.start_recording_span(name, parent, SpanKind.Internal)
+        return self.start_span_with_kind(name, parent, SpanKind.Internal)
+
+    def start_span_with_kind(self, name: str, parent: TelemetryContext, kind: SpanKind) -> Span:
+        sampler: Sampler | None = self.sampler
+        if sampler is None:
+            return self.start_recording_span(name, parent, kind)
+        parent_context: SpanContext | None = parent.span
+        context: SpanContext = self.build_context(name, parent_context)
+        parent_snapshot: SpanContext | None = None
+        if parent_context is not None:
+            parent_snapshot = copy_span_context(parent_context)
+        decision: SamplingDecision = sampler.should_sample(TraceId(context.trace_id.value), parent_snapshot)
+        context.trace_flags = TraceFlags.Default
+        if decision == SamplingDecision.Drop:
+            return PropagationOnlySpan(context)
+        sampled: bool = decision == SamplingDecision.RecordAndSample
+        if sampled:
+            context.trace_flags = TraceFlags.Sampled
+        return self.record_span(name, kind, context, parent_context, sampled)
 
     def start_recording_span(self, name: str, parent: TelemetryContext, kind: SpanKind) -> RecordingSpan:
+        parent_context: SpanContext | None = parent.span
+        return self.record_span(name, kind, self.build_context(name, parent_context), parent_context, True)
 
+    def build_context(self, name: str, parent: SpanContext | None) -> SpanContext:
         name_bytes: int = nox.strings.byte_len(name)
         if name_bytes == 0 or name_bytes > 255:
             raise TelemetryError("span name must be 1..255 bytes")
-        parent_context: SpanContext | None = parent.span
-        parent_span_id: SpanId | None = None
         flags: TraceFlags = TraceFlags.Default
         tracestate: str = ""
-        trace_id: TraceId = self.trace_id_for(parent_context)
-        if parent_context is not None:
-            tracestate = parent_context.tracestate
+        trace_id: TraceId = self.trace_id_for(parent)
+        if parent is not None:
+            tracestate = parent.tracestate
             if nox.strings.byte_len(tracestate) > 512:
                 raise TelemetryError("span tracestate exceeds 512 bytes")
-            parent_span_id = SpanId(parent_context.span_id.value)
-            flags = parent_context.trace_flags
+            flags = parent.trace_flags
         span_id: SpanId = SpanId(self.ids.next_span_id().value)
-        if parent_span_id is not None and parent_span_id.value == span_id.value:
-            raise TelemetryError("span ID source returned the parent span ID")
-        fixed_bytes: int = 256 + name_bytes + nox.strings.byte_len(tracestate) + nox.strings.byte_len(self.scope.name) + optional_byte_len(self.scope.version) + optional_byte_len(self.scope.schema_url)
+        if parent is not None:
+            validated: SpanId = SpanId(parent.span_id.value)
+            if validated.value == span_id.value:
+                raise TelemetryError("span ID source returned the parent span ID")
+        return SpanContext(trace_id, span_id, flags, tracestate, False)
+
+    def record_span(self, name: str, kind: SpanKind, context: SpanContext, parent: SpanContext | None, exportable: bool) -> RecordingSpan:
+        parent_span_id: SpanId | None = None
+        if parent is not None:
+            parent_span_id = SpanId(parent.span_id.value)
+        fixed_bytes: int = 256 + nox.strings.byte_len(name) + nox.strings.byte_len(context.tracestate) + nox.strings.byte_len(self.scope.name) + optional_byte_len(self.scope.version) + optional_byte_len(self.scope.schema_url)
         fixed_bytes += self.scope.attributes.estimated_bytes + self.resource.attributes.estimated_bytes
         if fixed_bytes > self.record_limits.max_span_bytes:
             raise TelemetryError("span metadata exceeds max_span_bytes")
-        return RecordingSpan(name, kind, SpanContext(trace_id, span_id, flags, tracestate, False), parent_span_id, self.scope, self.clock, self.attribute_limits, self.record_limits.max_span_bytes - fixed_bytes, self.record_limits, self.resource)
+        return RecordingSpan(name, kind, context, parent_span_id, self.scope, self.clock, self.attribute_limits, self.record_limits.max_span_bytes - fixed_bytes, self.record_limits, self.resource, exportable)
 
     def trace_id_for(self, parent: SpanContext | None) -> TraceId:
 
@@ -73,13 +102,15 @@ class RecordingTracerProvider(TracerProvider):
     attribute_limits: AttributeLimits
     record_limits: RecordLimits
     resource: Resource
+    sampler: Sampler | None
 
-    def __init__(self, clock: Clock, ids: SpanIdSource, attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None) -> None:
+    def __init__(self, clock: Clock, ids: SpanIdSource, attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None, sampler: Sampler | None = None) -> None:
         self.clock = clock
         self.ids = ids
         self.attribute_limits = attribute_limits
         self.record_limits = record_limits
         self.resource = snapshot_resource(resource, attribute_limits)
+        self.sampler = sampler
 
     def get_tracer(self, name: str, version: str | None, schema_url: str | None) -> Tracer:
 
@@ -90,7 +121,7 @@ class RecordingTracerProvider(TracerProvider):
         if nox.strings.byte_len(name) > 1024 or optional_byte_len(version) > 1024 or optional_byte_len(schema_url) > 1024:
             raise TelemetryError("tracer scope identity exceeds 1024 bytes per field")
         scope: InstrumentationScope = InstrumentationScope(name, version, schema_url, {}, self.attribute_limits)
-        return RecordingTracer(scope, self.clock, self.ids, self.attribute_limits, self.record_limits, self.resource)
+        return RecordingTracer(scope, self.clock, self.ids, self.attribute_limits, self.record_limits, self.resource, self.sampler)
 
-def new_recording_tracer_provider(attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None) -> RecordingTracerProvider:
-    return RecordingTracerProvider(SystemClock(), SecureSpanIdSource(), attribute_limits, record_limits, resource)
+def new_recording_tracer_provider(attribute_limits: AttributeLimits, record_limits: RecordLimits, resource: Resource | None = None, sampler: Sampler | None = None) -> RecordingTracerProvider:
+    return RecordingTracerProvider(SystemClock(), SecureSpanIdSource(), attribute_limits, record_limits, resource, sampler)

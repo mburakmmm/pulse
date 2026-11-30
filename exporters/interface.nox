@@ -29,4 +29,6 @@ def export_ended_span(span: Span, exporter: SpanExporter) -> ExportResult:
     snapshot: SpanSnapshot | None = span.take_snapshot()
     if snapshot is None:
         return ExportResult.Failure(ErrorKind.InvalidState, "span has no available ended snapshot")
+    if not snapshot.exportable:
+        return ExportResult.Success
     return exporter.export_span(snapshot)

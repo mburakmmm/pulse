@@ -4,7 +4,7 @@ Status: Standards selected on 2026-11-07; NOX baseline refreshed and locally ver
 
 | Contract | Exact version / commit | Pulse surface | Status |
 |---|---|---|---|
-| NOX language and stdlib | `2.2.70`, `4dc061f8c8443f8575092c2652d1109b6f4697e9` | All modules | Pinned with QBE/LLVM regressions and exact build identity |
+| NOX language and stdlib | `2.2.126`, `2dae3dc90efb98608c61061fe3f5c51f66638176` | All modules | Pinned with QBE/LLVM regressions and exact build identity |
 | OpenTelemetry specification | `v1.62.0`, `18c5c1706e346fec3bdb5e135a6e3a78f461e586` | API/SDK semantics and Prometheus unit translation | Pinned; metric-name unit table/rate/annotation rules implemented |
 | OTLP protocol/protobuf | `v1.11.1`, `b3f75588eb23c5fca62264edd05d382de49beb1a` | Traces and metrics encoding | Pinned; schema checksum pending |
 | OpenTelemetry semantic conventions | `v1.45.0`, `fb30ca17193b551473b1f43c315482918ab6987c` | HTTP/DB/resource attributes | Pinned |
@@ -46,7 +46,7 @@ This table will expand with each phase. No feature is advertised merely because 
 | Package/module loading | Pass | N/A | N/A | N/A | Downstream consumer pass on LLVM/QBE |
 | Clock and secure IDs | Pass | N/A | Planned | N/A | N/A |
 | Metrics | Pass | Pass | Pass | Atomic 10×1,000 and shared provider registration, overflow and snapshot tests | N/A |
-| Tracing | Lifecycle, metadata, safe exception types, bounded copies and exporter lifecycle | Exact diagnostic JSON assertion | Pending | Single-owner with task cancellation cleanup | OTLP deferred |
+| Tracing | Lifecycle, bounded copies, and head sampling with independent ratio vectors and parent decisions | Exact diagnostic JSON assertion | Pending | Single-owner with task cancellation cleanup | OTLP deferred |
 | W3C propagation | Not implemented | Not implemented | Not implemented | Not implemented | Not implemented |
 | Prometheus | Pure renderer/handler + allowlisted `target_info` pass | Text 0.0.4 pass | Malformed/bound/sensitive-resource/HTTP checks pass | Shared recording and snapshot rendering gate | promtool 3.16.0 golden + real HTTP body pass; listener exposure application-owned |
 | OTLP protobuf/HTTP | Not implemented | Not implemented | Not implemented | Not implemented | Not implemented |

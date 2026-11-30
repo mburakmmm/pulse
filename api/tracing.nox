@@ -56,6 +56,7 @@ class SpanSnapshot:
     links: list[SpanLink]
     dropped_events: int
     dropped_links: int
+    exportable: bool
 
     def __init__(self, name: str, kind: SpanKind, context: SpanContext, parent_span_id: SpanId | None, scope: InstrumentationScope, start_time_ns: int, end_time_ns: int, duration_ns: int, attributes: AttributeSet) -> None:
         self.name = name
@@ -74,6 +75,7 @@ class SpanSnapshot:
         self.links = []
         self.dropped_events = 0
         self.dropped_links = 0
+        self.exportable = True
 
 class Span:
     def span_context(self) -> SpanContext | None:

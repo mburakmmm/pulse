@@ -28,6 +28,8 @@ class InMemorySpanExporter(SpanExporter):
 
     def export_span(self, snapshot: SpanSnapshot) -> ExportResult:
 
+        if not snapshot.exportable:
+            return ExportResult.Success
         if self.is_shutdown:
             return ExportResult.Failure(ErrorKind.InvalidState, "in-memory span exporter is shut down")
         remaining: int = self.max_bytes - self.retained_bytes

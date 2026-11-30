@@ -1,0 +1,71 @@
+import nox.crypto
+import nox.strings
+from api.context import SpanContext, TraceFlags
+from api.sampling import Sampler, SamplingDecision
+from core.attributes import is_finite
+from core.errors import TelemetryError
+from core.ids import TraceId, hex_nibble
+
+class AlwaysOn:
+    def should_sample(self, trace_id: TraceId, parent: SpanContext | None) -> SamplingDecision:
+        return SamplingDecision.RecordAndSample
+
+class AlwaysOff:
+    def should_sample(self, trace_id: TraceId, parent: SpanContext | None) -> SamplingDecision:
+        return SamplingDecision.Drop
+
+class TraceIdRatioBased:
+    threshold: int
+
+    def __init__(self, ratio: float) -> None:
+        if not is_finite(ratio) or ratio < 0.0 or ratio > 1.0:
+            raise TelemetryError("sampling ratio must be finite and between 0 and 1")
+        # Use an exact binary64 integer range and a fixed, portable hash.
+        self.threshold = int(ratio * 4503599627370496.0)
+
+    def should_sample(self, trace_id: TraceId, parent: SpanContext | None) -> SamplingDecision:
+        if self.threshold == 0:
+            return SamplingDecision.Drop
+        if self.threshold == 4503599627370496:
+            return SamplingDecision.RecordAndSample
+        digest: str = nox.crypto.sha256(trace_id.value)
+        bucket: int = 0
+        for index in range(13):
+            bucket = bucket * 16 + hex_nibble(nox.strings.byte_at(digest, index))
+        if bucket < self.threshold:
+            return SamplingDecision.RecordAndSample
+        return SamplingDecision.Drop
+
+class ParentBased:
+    root: Sampler
+    remote_sampled: Sampler | None
+    remote_unsampled: Sampler | None
+    local_sampled: Sampler | None
+    local_unsampled: Sampler | None
+
+    def __init__(self, root: Sampler, remote_sampled: Sampler | None = None, remote_unsampled: Sampler | None = None, local_sampled: Sampler | None = None, local_unsampled: Sampler | None = None) -> None:
+        self.root = root
+        self.remote_sampled = remote_sampled
+        self.remote_unsampled = remote_unsampled
+        self.local_sampled = local_sampled
+        self.local_unsampled = local_unsampled
+
+    def should_sample(self, trace_id: TraceId, parent: SpanContext | None) -> SamplingDecision:
+        if parent is None:
+            return self.root.should_sample(trace_id, None)
+        sampled: bool = parent.trace_flags == TraceFlags.Sampled
+        delegate: Sampler | None = self.parent_delegate(parent.remote, sampled)
+        if delegate is not None:
+            return delegate.should_sample(trace_id, parent)
+        if sampled:
+            return SamplingDecision.RecordAndSample
+        return SamplingDecision.Drop
+
+    def parent_delegate(self, remote: bool, sampled: bool) -> Sampler | None:
+        if remote and sampled:
+            return self.remote_sampled
+        if remote:
+            return self.remote_unsampled
+        if sampled:
+            return self.local_sampled
+        return self.local_unsampled

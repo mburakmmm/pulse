@@ -1,0 +1,4 @@
+def pick(flag: bool, first: int | None, second: int | None) -> int | None:
+    return first if flag else second
+
+print(pick(True, 1, None))

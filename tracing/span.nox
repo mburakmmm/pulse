@@ -27,6 +27,15 @@ def snapshot_detail_attributes(values: dict[str, AttributeValue] | None, limits:
     recorded.dropped_count += len(values) - len(admitted)
     return recorded
 
+class PropagationOnlySpan(Span):
+    context: SpanContext
+
+    def __init__(self, context: SpanContext) -> None:
+        self.context = copy_span_context(context)
+
+    def span_context(self) -> SpanContext | None:
+        return copy_span_context(self.context)
+
 class RecordingSpan(Span):
     name: str
     kind: SpanKind
@@ -54,8 +63,9 @@ class RecordingSpan(Span):
     duration_ns: int
     ended: bool
     taken: bool
+    exportable: bool
 
-    def __init__(self, name: str, kind: SpanKind, context: SpanContext, parent_span_id: SpanId | None, scope: InstrumentationScope, clock: Clock, limits: AttributeLimits, attribute_byte_limit: int, record_limits: RecordLimits | None = None, resource: Resource | None = None) -> None:
+    def __init__(self, name: str, kind: SpanKind, context: SpanContext, parent_span_id: SpanId | None, scope: InstrumentationScope, clock: Clock, limits: AttributeLimits, attribute_byte_limit: int, record_limits: RecordLimits | None = None, resource: Resource | None = None, exportable: bool = True) -> None:
         self.name = name
         self.kind = kind
         self.context = context
@@ -87,6 +97,7 @@ class RecordingSpan(Span):
         self.duration_ns = 0
         self.ended = False
         self.taken = False
+        self.exportable = exportable
 
     def span_context(self) -> SpanContext | None:
 
@@ -244,6 +255,7 @@ class RecordingSpan(Span):
         snapshot.links = self.links
         snapshot.dropped_events = self.dropped_events
         snapshot.dropped_links = self.dropped_links
+        snapshot.exportable = self.exportable
         self.values = {}
         self.events = []
         self.links = []

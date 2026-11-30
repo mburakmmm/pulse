@@ -176,4 +176,37 @@ Pulse uses explicit context handoff. A task-local current-span API is
 deferred while its inheritance, restoration and cancellation semantics
 remain outside this phase's coverage.
 
+## Head sampling
+
+Pass a `Sampler` as the final argument to `new_recording_tracer_provider`
+or `RecordingTracerProvider`. `start_span` applies the sampler.
+`RecordingTracer.start_span_with_kind` applies it when instrumentation
+supplies an explicit span kind. Existing providers without a sampler and
+explicit `start_recording_span` calls retain their original behavior.
+
+| Sampling decision | Records data | Outgoing sampled flag | Export |
+|---|---|---|---|
+| `Drop` | No | Clear | No snapshot is produced |
+| `RecordOnly` | Yes | Clear | Snapshot available for local inspection |
+| `RecordAndSample` | Yes | Set | Snapshot eligible for export |
+
+Dropped spans carry a valid local context with a new span ID and retain the
+incoming trace ID and vendor state. Root spans generate a trace ID. Sampling
+decisions leave caller-owned context intact. The ended-span export helper
+consumes a record-only snapshot and returns success without invoking an
+exporter. The built-in memory and console exporters also skip such snapshots
+when passed directly.
+
+`AlwaysOn` and `AlwaysOff` select the endpoints. `ParentBased` delegates
+root spans to its required root sampler and respects local and remote parent
+flags by default. Each of the four parent cases accepts an override.
+
+`TraceIdRatioBased` validates a finite probability from 0 to 1. Pulse
+interprets the first 13 hex digits of SHA-256 over the lowercase ASCII trace
+ID as a 52-bit bucket and compares it with `floor(ratio * 2^52)`. Increasing
+the probability preserves earlier selections. The ratio sampler ignores the
+parent flag. Use it as the root delegate of `ParentBased` to preserve upstream
+decisions. This is Pulse's deterministic mapping for OpenTelemetry's legacy
+ratio sampler. Other SDKs may use different mappings. [Pinned OpenTelemetry trace SDK specification](https://github.com/open-telemetry/opentelemetry-specification/blob/18c5c1706e346fec3bdb5e135a6e3a78f461e586/specification/trace/sdk.md#traceidratiobased)
+
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

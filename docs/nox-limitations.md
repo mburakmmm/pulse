@@ -274,6 +274,16 @@ design boundaries.
   executable codegen. The current fixture compiles and prints `42` on QBE
   and LLVM. Pulse retains the existing explicit gate release in `finally`.
 
+### NOX-TYPE-005 — Conditional expressions reject optional branch types
+
+- Status: `DESIGN-LIMIT`, reproduced on NOX 2.2.126. The checker reports
+  `TypeMismatch` when both branches of a conditional expression have type
+  `int | None`. An optional sampler delegate has the same restriction.
+- Reproducer: copy `fixtures/capability/optional_ternary.nox.txt` to a
+  temporary `.nox` file and run `noxc check`.
+- Pulse containment: the parent sampler selects optional delegates through
+  ordinary branches with explicit returns.
+
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
 - Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
@@ -417,6 +427,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 5 — W3C conformance vectors | `NOX-TYPE-004` on 2.2.70 and 2.2.107 | Direct checker reproducer and nested guard in the fixture runner |
 | Phase 5 — NOX 2.2.126 pin | `NOX-TYPE-002`, `NOX-TYPE-004` and `NOX-STR-002` verified fixed | Positive two-backend regression gates in core CI |
 | Phase 5 — context isolation and process propagation | No new NOX limitation observed | `trace_context_isolation_test.nox` with four configured workers and `run-trace-propagation-integration.sh` on QBE and LLVM |
+| Phase 6 — head sampling | `NOX-TYPE-005` on 2.2.126 | Checker reproducer and two-backend parent delegate tests |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

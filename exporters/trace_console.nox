@@ -84,6 +84,8 @@ class ConsoleSpanExporter(SpanExporter):
 
     def export_span(self, snapshot: SpanSnapshot) -> ExportResult:
 
+        if not snapshot.exportable:
+            return ExportResult.Success
         if self.is_shutdown or self.writing:
             return ExportResult.Failure(ErrorKind.InvalidState, "console span exporter is unavailable")
         payload: str = ""

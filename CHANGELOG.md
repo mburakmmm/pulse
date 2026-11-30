@@ -21,6 +21,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Added
 
+- Add optional head sampling with AlwaysOn, AlwaysOff, deterministic
+  TraceIdRatioBased and configurable ParentBased policies.
+
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.
 

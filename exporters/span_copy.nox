@@ -104,6 +104,7 @@ class SpanCopyBudget:
         if parent is not None:
             parent_copy = SpanId(parent.value)
         copied: SpanSnapshot = SpanSnapshot(span.name, span.kind, self.copy_context(span.context), parent_copy, scope, span.start_time_ns, span.end_time_ns, span.duration_ns, self.copy_attributes(span.attributes))
+        copied.exportable = span.exportable
         copied.resource = Resource(self.copy_attributes(span.resource.attributes))
         copied.status = span.status
         copied.status_description = span.status_description

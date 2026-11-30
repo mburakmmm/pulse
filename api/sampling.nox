@@ -1,0 +1,11 @@
+from api.context import SpanContext
+from core.ids import TraceId
+
+enum SamplingDecision:
+    Drop
+    RecordOnly
+    RecordAndSample
+
+protocol Sampler:
+    def should_sample(self, trace_id: TraceId, parent: SpanContext | None) -> SamplingDecision:
+        pass
