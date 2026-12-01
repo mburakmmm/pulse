@@ -25,6 +25,10 @@ class SpanExporter:
 
         return ShutdownResult.Success
 
+protocol TimedSpanExporter:
+    def export_span_with_timeout(self, snapshot: SpanSnapshot, timeout_ms: int) -> ExportResult:
+        pass
+
 def export_ended_span(span: Span, exporter: SpanExporter) -> ExportResult:
     snapshot: SpanSnapshot | None = span.take_snapshot()
     if snapshot is None:

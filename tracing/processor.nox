@@ -1,0 +1,67 @@
+from api.tracing import SpanSnapshot
+from core.clock import Clock
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError
+from exporters.interface import TimedSpanExporter
+
+class SimpleSpanProcessor:
+    exporter: TimedSpanExporter
+    clock: Clock
+    timeout_ms: int
+    exporting: bool
+    closed: bool
+
+    def __init__(self, exporter: TimedSpanExporter, clock: Clock, timeout_ms: int) -> None:
+        if timeout_ms <= 0 or timeout_ms > 9223372036854:
+            raise TelemetryError("span export timeout is out of range")
+        self.exporter = exporter
+        self.clock = clock
+        self.timeout_ms = timeout_ms
+        self.exporting = False
+        self.closed = False
+
+    def on_end(self, snapshot: SpanSnapshot) -> ExportResult:
+        if self.closed or self.exporting:
+            return ExportResult.Failure(ErrorKind.InvalidState, "span processor is unavailable")
+        if not snapshot.exportable:
+            return ExportResult.Success
+        self.exporting = True
+        try:
+            started: int = self.clock.monotonic_time_ns()
+            if started < 0:
+                return ExportResult.Failure(ErrorKind.InvalidState, "invalid monotonic clock")
+            result: ExportResult = self.exporter.export_span_with_timeout(snapshot, self.timeout_ms)
+            elapsed_at: int = self.clock.monotonic_time_ns()
+            if elapsed_at < started:
+                return ExportResult.Failure(ErrorKind.InvalidState, "monotonic clock moved backwards")
+            if elapsed_at - started >= self.timeout_ms * 1000000:
+                return ExportResult.Failure(ErrorKind.Timeout, "span export deadline reached")
+            match result:
+                case ExportResult.Failure(kind, _):
+                    return ExportResult.Failure(kind, "span exporter failed")
+                case ExportResult.Partial(rejected, _):
+                    if rejected != 1:
+                        return ExportResult.Failure(ErrorKind.Permanent, "invalid span export response")
+                    return ExportResult.Partial(rejected, "span exporter rejected a record")
+                case ExportResult.Success:
+                    return ExportResult.Success
+        except CancelledError as error:
+            raise error
+        except Exception:
+            return ExportResult.Failure(ErrorKind.Permanent, "span exporter raised an exception")
+        finally:
+            self.exporting = False
+
+    def force_flush(self) -> FlushResult:
+        if self.closed:
+            return FlushResult.Shutdown
+        if self.exporting:
+            return FlushResult.Timeout
+        return FlushResult.Success
+
+    def shutdown(self) -> ShutdownResult:
+        if self.closed:
+            return ShutdownResult.AlreadyShutdown
+        if self.exporting:
+            return ShutdownResult.Timeout
+        self.closed = True
+        return ShutdownResult.Success

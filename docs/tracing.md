@@ -210,4 +210,23 @@ parent flag. Use it as the root delegate of `ParentBased` to preserve upstream
 decisions. This is Pulse's deterministic mapping for OpenTelemetry's legacy
 ratio sampler. Other SDKs may use different mappings. [Pinned OpenTelemetry trace SDK specification](https://github.com/open-telemetry/opentelemetry-specification/blob/18c5c1706e346fec3bdb5e135a6e3a78f461e586/specification/trace/sdk.md#traceidratiobased)
 
+## Simple span processor
+
+`SimpleSpanProcessor(exporter, clock, timeout_ms)` is a caller-owned,
+synchronous processor. After ending a span, take its snapshot and pass it to
+`on_end(snapshot)` if present. Record-only snapshots skip the exporter.
+The processor rejects reentrant submissions and accepts a positive timeout.
+
+A `TimedSpanExporter` must bound its own blocking operations using the
+supplied timeout. The in-memory span exporter implements this contract
+with bounded local work. The processor measures elapsed monotonic time
+and reports a late result as a timeout. A late completion may already
+have reached the exporter. The processor cannot interrupt a custom
+exporter that ignores its budget.
+
+Failure results preserve the error kind and use fixed diagnostic text.
+Caller cancellation propagates. Flush has no queued work, and shutdown
+closes processor admission. The caller retains responsibility for the
+exporter's own flush and shutdown. Keep the processor on one owner.
+
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

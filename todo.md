@@ -371,7 +371,7 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] ParentBased: local/remote sampled kararları ve dört dal için override.
 - [x] Non-recording span'ın geçerli propagation context'i.
 - [x] Conditional expression ve optional protocol inference sınırları `NOX-TYPE-005` ve `NOX-TYPE-006` olarak kaydedildi.
-- [ ] Simple processor exporter timeout ve safe diagnostics.
+- [x] Simple processor: pozitif exporter timeout bütçesi, monotonic süre kontrolü ve hassas metin içermeyen sonuçlar.
 - [ ] Bounded batch queue ve açık ownership transferi.
 - [ ] Queue capacity, max batch, scheduled delay, export/shutdown timeout.
 - [ ] Default overflow politikası ve visible dropped count.
@@ -388,7 +388,7 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 
 Çıkış kapısı:
 
-- [ ] Sampling 0%, 100% ve parent-based acceptance senaryoları geçiyor.
+- [x] Sampling 0%, 100% ve parent-based senaryoları [CI run #30](https://github.com/mburakmmm/pulse/actions/runs/46489194183) ile dört platformda QBE ve LLVM üzerinde geçti.
 - [ ] Exporter outage request handling'i deadlock etmiyor ve bellek bounded.
 - [ ] Shutdown sonrasında worker/shared-state erişimi yok; repeated shutdown güvenli.
 

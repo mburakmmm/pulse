@@ -1,0 +1,109 @@
+import nox.test
+from api.context import empty_context
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.clock import TestClock
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
+from core.ids import SequenceIdGenerator
+from core.limits import default_attribute_limits, default_record_limits
+from exporters.trace_memory import InMemorySpanExporter
+from tracing.processor import SimpleSpanProcessor
+from tracing.provider import RecordingTracerProvider
+
+class ProbeExporter:
+    clock: TestClock
+    delay_ns: int
+    result: ExportResult
+    calls: int
+    timeout_ms: int
+    throw_error: bool
+    cancel: bool
+    processor: SimpleSpanProcessor | None
+
+    def __init__(self, clock: TestClock) -> None:
+        self.clock = clock
+        self.delay_ns = 0
+        self.result = ExportResult.Success
+        self.calls = 0
+        self.timeout_ms = 0
+        self.throw_error = False
+        self.cancel = False
+        self.processor = None
+
+    def export_span_with_timeout(self, snapshot: SpanSnapshot, timeout_ms: int) -> ExportResult:
+        self.calls += 1
+        self.timeout_ms = timeout_ms
+        processor: SimpleSpanProcessor | None = self.processor
+        if processor is not None:
+            nox.test.assert_true(processor.force_flush() == FlushResult.Timeout, "flush sees the active export")
+            nox.test.assert_true(processor.shutdown() == ShutdownResult.Timeout, "shutdown protects the active export")
+            assert_failure(processor.on_end(snapshot), ErrorKind.InvalidState, "span processor is unavailable")
+        if self.cancel:
+            raise CancelledError("private cancellation detail")
+        if self.throw_error:
+            raise TelemetryError("private detail")
+        self.clock.advance(0, self.delay_ns)
+        return self.result
+
+def assert_failure(result: ExportResult, expected_kind: ErrorKind, expected_message: str) -> None:
+    match result:
+        case ExportResult.Failure(kind, message):
+            nox.test.assert_true(kind == expected_kind, "export failure preserves the typed classification")
+            nox.test.assert_eq_str(message, expected_message, "diagnostics contain only the fixed message")
+        case _:
+            nox.test.assert_true(False, "expected export failure")
+
+clock: TestClock = TestClock(100, 100)
+tracer: Tracer = RecordingTracerProvider(clock, SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("processor", None, None)
+span: Span = tracer.start_span("test", empty_context())
+span.end()
+snapshot: SpanSnapshot | None = span.take_snapshot()
+if snapshot is None:
+    raise TelemetryError("expected an ended snapshot")
+
+exporter: ProbeExporter = ProbeExporter(clock)
+processor: SimpleSpanProcessor = SimpleSpanProcessor(exporter, clock, 5)
+exporter.processor = processor
+nox.test.assert_true(export_succeeded(processor.on_end(snapshot)), "processor submits a completed span")
+nox.test.assert_eq_int(exporter.calls, 1, "processor submits synchronously once")
+nox.test.assert_eq_int(exporter.timeout_ms, 5, "exporter receives the configured timeout")
+
+snapshot.exportable = False
+nox.test.assert_true(export_succeeded(processor.on_end(snapshot)), "record-only data is skipped")
+nox.test.assert_eq_int(exporter.calls, 1, "record-only data never reaches the exporter")
+snapshot.exportable = True
+
+exporter.delay_ns = 5000000
+assert_failure(processor.on_end(snapshot), ErrorKind.Timeout, "span export deadline reached")
+exporter.delay_ns = 0
+exporter.result = ExportResult.Failure(ErrorKind.Unavailable, "private network details")
+assert_failure(processor.on_end(snapshot), ErrorKind.Unavailable, "span exporter failed")
+exporter.result = ExportResult.Partial(1, "private rejection")
+partial: ExportResult = processor.on_end(snapshot)
+match partial:
+    case ExportResult.Partial(count, message):
+        nox.test.assert_eq_int(count, 1, "partial rejection preserves the count")
+        nox.test.assert_eq_str(message, "span exporter rejected a record", "partial diagnostics exclude exporter text")
+    case _:
+        nox.test.assert_true(False, "expected a partial result")
+exporter.result = ExportResult.Partial(8, "private rejection")
+assert_failure(processor.on_end(snapshot), ErrorKind.Permanent, "invalid span export response")
+exporter.throw_error = True
+assert_failure(processor.on_end(snapshot), ErrorKind.Permanent, "span exporter raised an exception")
+exporter.cancel = True
+cancelled: bool = False
+try:
+    processor.on_end(snapshot)
+except CancelledError:
+    cancelled = True
+nox.test.assert_true(cancelled, "caller cancellation propagates")
+exporter.processor = None
+nox.test.assert_true(processor.force_flush() == FlushResult.Success, "completed synchronous work needs no drain")
+nox.test.assert_true(processor.shutdown() == ShutdownResult.Success, "shutdown closes admission")
+nox.test.assert_true(processor.shutdown() == ShutdownResult.AlreadyShutdown, "shutdown is idempotent")
+nox.test.assert_true(processor.force_flush() == FlushResult.Shutdown, "flush reports shutdown")
+assert_failure(processor.on_end(snapshot), ErrorKind.InvalidState, "span processor is unavailable")
+
+memory: InMemorySpanExporter = InMemorySpanExporter(1)
+local: SimpleSpanProcessor = SimpleSpanProcessor(memory, clock, 10)
+nox.test.assert_true(export_succeeded(local.on_end(snapshot)), "bounded in-memory exporter supports timed submission")
+nox.test.assert_eq_int(len(memory.snapshot()), 1, "sample is retained")

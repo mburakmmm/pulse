@@ -46,6 +46,11 @@ class InMemorySpanExporter(SpanExporter):
             return ExportResult.Failure(ErrorKind.InvalidArgument, "invalid span snapshot")
         return ExportResult.Success
 
+    def export_span_with_timeout(self, snapshot: SpanSnapshot, timeout_ms: int) -> ExportResult:
+        if timeout_ms <= 0:
+            return ExportResult.Failure(ErrorKind.Timeout, "span export budget expired")
+        return self.export_span(snapshot)
+
     def snapshot(self) -> list[SpanSnapshot]:
 
         budget: SpanCopyBudget = SpanCopyBudget(self.max_bytes)

@@ -391,6 +391,10 @@ fails type inference for an imported factory when its optional sampler is
 omitted. The legacy factory keeps its original signature. The separate
 sampling factory takes a required sampler and is exercised by the unit tests.
 
+[CI run #30](https://github.com/mburakmmm/pulse/actions/runs/46489194183)
+passed all nine jobs for `1e5da1e38e788125d944aa60aa2dc7e399af2a63`.
+QBE and LLVM passed on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
