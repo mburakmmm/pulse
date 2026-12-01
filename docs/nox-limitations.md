@@ -297,6 +297,17 @@ design boundaries.
 - Pulse containment: keep the existing recording provider factory signature.
   The sampling provider factory takes its sampler as a required argument.
 
+### NOX-TYPE-007 — Object identity operator is limited to None tests
+
+- Status: `DESIGN-LIMIT`, reproduced on NOX 2.2.126. `noxc check`
+  rejects `first is second` because `is` only accepts `None`. Replacing the
+  expression with `first == second` reports `True` for the two equal-valued
+  instances on QBE and LLVM.
+- Reproducer: copy `fixtures/capability/object_identity_operator.nox.txt`
+  to a temporary `.nox` file and run `noxc check`.
+- Pulse containment: the batch queue identifies a lease by its owner token
+  and sequence number.
+
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
 - Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
@@ -442,6 +453,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 5 — context isolation and process propagation | No new NOX limitation observed | `trace_context_isolation_test.nox` with four configured workers and `run-trace-propagation-integration.sh` on QBE and LLVM |
 | Phase 6 — head sampling | `NOX-TYPE-005` and `NOX-TYPE-006` on 2.2.126 | Checker reproducers, separate sampling factory, and two-backend tests |
 | Phase 6 — simple span processor | No new NOX limitation observed | `simple_span_processor_test.nox` evaluates typed timeout and cancellation behavior on QBE and LLVM |
+| Phase 6 — bounded span queue | `NOX-TYPE-007` on 2.2.126 | Explicit lease identity, including stale and foreign completion tests |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

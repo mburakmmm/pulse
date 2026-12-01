@@ -1,0 +1,101 @@
+import nox.test
+from api.context import empty_context
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import TelemetryError
+from core.ids import SequenceIdGenerator
+from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
+from runtime.span_queue import BatchSpanQueue, SpanBatch, SpanQueueAdmission
+from tracing.provider import RecordingTracerProvider
+
+def limits(records: int, bytes: int, batch: int) -> RuntimeLimits:
+    return RuntimeLimits(records, bytes, batch, 1, 1, 1, 1, 1, 0, 1)
+
+def make_span(tracer: Tracer, name: str) -> SpanSnapshot:
+    span: Span = tracer.start_span(name, empty_context())
+    span.set_attribute("values", AttributeValue.IntegerArray([1, 2]))
+    span.end()
+    snapshot: SpanSnapshot | None = span.take_snapshot()
+    if snapshot is None:
+        raise TelemetryError("expected an ended snapshot")
+    return snapshot
+
+def drain(queue: BatchSpanQueue) -> SpanBatch:
+    batch: SpanBatch | None = queue.take_batch()
+    if batch is None:
+        raise TelemetryError("expected an available batch")
+    return batch
+
+tracer: Tracer = RecordingTracerProvider(TestClock(100, 100), SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("queue", None, None)
+first: SpanSnapshot = make_span(tracer, "first")
+second: SpanSnapshot = make_span(tracer, "second")
+third: SpanSnapshot = make_span(tracer, "third")
+fourth: SpanSnapshot = make_span(tracer, "fourth")
+
+queue: BatchSpanQueue = BatchSpanQueue(limits(3, 8192, 2))
+nox.test.assert_true(queue.take_batch() is None, "empty queue has no batch")
+nox.test.assert_true(queue.enqueue(first) == SpanQueueAdmission.Accepted, "first snapshot admitted")
+first_bytes: int = queue.owned_bytes
+first.name = "caller mutation"
+first.context.trace_id.value = "ffffffffffffffffffffffffffffffff"
+match first.attributes.entries[0].value:
+    case AttributeValue.IntegerArray(values):
+        values[0] = 999
+    case _:
+        raise TelemetryError("expected the source array")
+
+nox.test.assert_true(queue.enqueue(second) == SpanQueueAdmission.Accepted, "second snapshot admitted")
+nox.test.assert_true(queue.enqueue(third) == SpanQueueAdmission.Accepted, "third snapshot admitted")
+nox.test.assert_true(queue.enqueue(fourth) == SpanQueueAdmission.Full, "overflow drops the newest record")
+nox.test.assert_eq_int(queue.dropped_full, 1, "record overflow counter is visible")
+
+before_lease: int = queue.owned_bytes
+batch: SpanBatch = drain(queue)
+nox.test.assert_eq_int(len(batch.spans), 2, "batch uses the configured record limit")
+nox.test.assert_eq_int(queue.queued_records(), 1, "lease removes those entries from the FIFO")
+nox.test.assert_eq_int(queue.owned_bytes, before_lease, "lease retains the byte budget")
+nox.test.assert_true(queue.take_batch() is None, "only one batch can be in flight")
+nox.test.assert_true(queue.enqueue(fourth) == SpanQueueAdmission.Full, "leased records still count against capacity")
+nox.test.assert_eq_str(batch.spans[0].name, "first", "queue owns a copy of accepted snapshot")
+nox.test.assert_eq_str(batch.spans[0].context.trace_id.value, "00000000000000000000000000000001", "queued context is independent")
+nox.test.assert_eq_str(batch.spans[1].name, "second", "queue returns records in order")
+match batch.spans[0].attributes.entries[0].value:
+    case AttributeValue.IntegerArray(queued_values):
+        nox.test.assert_eq_int(queued_values[0], 1, "queued array is independent")
+    case _:
+        raise TelemetryError("expected the queued array")
+nox.test.assert_true(queue.complete_batch(batch), "completion releases the leased budget")
+nox.test.assert_eq_int(len(batch.spans), 0, "completed batch relinquishes owned snapshots")
+nox.test.assert_eq_int(queue.owned_bytes, before_lease - batch.owned_bytes, "release accounts for exactly the leased bytes")
+nox.test.assert_true(not queue.complete_batch(batch), "second completion cannot release capacity twice")
+nox.test.assert_true(queue.enqueue(fourth) == SpanQueueAdmission.Accepted, "new enqueue reuses released ring slots")
+remaining: SpanBatch = drain(queue)
+nox.test.assert_eq_str(remaining.spans[0].name, "third", "overflow preserved the older record")
+nox.test.assert_eq_str(remaining.spans[1].name, "fourth", "FIFO survives ring wraparound")
+nox.test.assert_true(not queue.complete_batch(batch), "stale completion cannot release an active batch")
+nox.test.assert_true(queue.complete_batch(remaining), "last batch completes")
+nox.test.assert_eq_int(queue.owned_bytes, 0, "empty queue owns no bytes")
+
+same_cost: SpanSnapshot = make_span(tracer, "fifth")
+exact: BatchSpanQueue = BatchSpanQueue(limits(3, first_bytes, 1))
+nox.test.assert_true(exact.enqueue(same_cost) == SpanQueueAdmission.Accepted, "exact byte limit is accepted")
+single: SpanBatch = drain(exact)
+nox.test.assert_true(not exact.complete_batch(batch), "batch from another queue cannot release an equal lease number")
+nox.test.assert_eq_int(single.owned_bytes, first_bytes, "single batch retains exact accounted cost")
+nox.test.assert_true(exact.enqueue(same_cost) == SpanQueueAdmission.Full, "in-flight bytes still fill the queue")
+nox.test.assert_true(exact.complete_batch(single), "complete releases exactly the in-flight bytes")
+nox.test.assert_true(exact.enqueue(same_cost) == SpanQueueAdmission.Accepted, "released bytes can be reused")
+
+small: BatchSpanQueue = BatchSpanQueue(limits(3, first_bytes - 1, 2))
+nox.test.assert_true(small.enqueue(same_cost) == SpanQueueAdmission.Full, "oversized individual record is rejected")
+nox.test.assert_eq_int(small.owned_bytes, 0, "copy rejection reserves no bytes")
+nox.test.assert_eq_int(small.queued_records(), 0, "copy rejection reserves no record")
+same_cost.exportable = False
+nox.test.assert_true(small.enqueue(same_cost) == SpanQueueAdmission.Skipped, "record-only snapshot never enters queue")
+nox.test.assert_eq_int(small.dropped_full, 1, "skip does not increment overflow")
+same_cost.exportable = True
+same_cost.start_time_ns = -1
+nox.test.assert_true(queue.enqueue(same_cost) == SpanQueueAdmission.Invalid, "invalid snapshot is rejected")
+nox.test.assert_eq_int(queue.dropped_invalid, 1, "invalid snapshot counter is distinct")
+nox.test.assert_eq_int(queue.owned_bytes, 0, "invalid input leaves the budget intact")

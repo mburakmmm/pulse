@@ -1,0 +1,121 @@
+import nox.crypto
+from api.tracing import SpanSnapshot
+from core.errors import TelemetryError
+from core.limits import RuntimeLimits
+from exporters.span_copy import SpanCopyBudget, TraceExportLimitError
+
+enum SpanQueueAdmission:
+    Accepted
+    Skipped
+    Full
+    Invalid
+
+class QueuedSpan:
+    snapshot: SpanSnapshot
+    owned_bytes: int
+
+    def __init__(self, snapshot: SpanSnapshot, owned_bytes: int) -> None:
+        self.snapshot = snapshot
+        self.owned_bytes = owned_bytes
+
+class SpanBatch:
+    spans: list[SpanSnapshot]
+    owned_bytes: int
+    lease_id: int
+    owner_id: str
+
+    def __init__(self, spans: list[SpanSnapshot], owned_bytes: int, lease_id: int, owner_id: str) -> None:
+        self.spans = spans
+        self.owned_bytes = owned_bytes
+        self.lease_id = lease_id
+        self.owner_id = owner_id
+
+class BatchSpanQueue:
+    max_records: int
+    max_bytes: int
+    max_batch_records: int
+    slots: dict[int, QueuedSpan]
+    head: int
+    tail: int
+    owned_bytes: int
+    leased_records: int
+    leased_bytes: int
+    lease_id: int
+    owner_id: str
+    dropped_full: int
+    dropped_invalid: int
+
+    def __init__(self, limits: RuntimeLimits) -> None:
+        if limits.max_queue_records <= 0 or limits.max_queue_bytes <= 0 or limits.max_queue_bytes > 67108864:
+            raise TelemetryError("invalid span queue budget")
+        if limits.max_batch_records <= 0 or limits.max_batch_records > limits.max_queue_records:
+            raise TelemetryError("invalid span batch size")
+        self.max_records = limits.max_queue_records
+        self.max_bytes = limits.max_queue_bytes
+        self.max_batch_records = limits.max_batch_records
+        self.slots = {}
+        self.head = 0
+        self.tail = 0
+        self.owned_bytes = 0
+        self.leased_records = 0
+        self.leased_bytes = 0
+        self.lease_id = 0
+        self.owner_id = nox.crypto.secure_random_hex(16)
+        self.dropped_full = 0
+        self.dropped_invalid = 0
+
+    def queued_records(self) -> int:
+        return len(self.slots)
+
+    def drop_full(self) -> SpanQueueAdmission:
+        self.dropped_full += min(1, 9223372036854775807 - self.dropped_full)
+        return SpanQueueAdmission.Full
+
+    def enqueue(self, snapshot: SpanSnapshot) -> SpanQueueAdmission:
+        if not snapshot.exportable:
+            return SpanQueueAdmission.Skipped
+        available: int = self.max_bytes - self.owned_bytes
+        if len(self.slots) >= self.max_records - self.leased_records or available < 64:
+            return self.drop_full()
+        budget: SpanCopyBudget = SpanCopyBudget(available)
+        try:
+            budget.reserve(64)
+            copied: SpanSnapshot = budget.copy_snapshot(snapshot)
+            cost: int = available - budget.remaining
+            self.slots[self.tail] = QueuedSpan(copied, cost)
+            self.tail = (self.tail + 1) % self.max_records
+            self.owned_bytes += cost
+            return SpanQueueAdmission.Accepted
+        except TraceExportLimitError:
+            return self.drop_full()
+        except TelemetryError:
+            self.dropped_invalid += min(1, 9223372036854775807 - self.dropped_invalid)
+            return SpanQueueAdmission.Invalid
+
+    def take_batch(self) -> SpanBatch | None:
+        count: int = min(len(self.slots), self.max_batch_records)
+        if self.leased_records != 0 or count == 0:
+            return None
+        if self.lease_id == 9223372036854775807:
+            raise TelemetryError("span batch lease IDs exhausted")
+        spans: list[SpanSnapshot] = []
+        bytes: int = 0
+        for index in range(count):
+            entry: QueuedSpan = self.slots[self.head]
+            spans.append(entry.snapshot)
+            bytes += entry.owned_bytes
+            del self.slots[self.head]
+            self.head = (self.head + 1) % self.max_records
+        self.leased_records = count
+        self.leased_bytes = bytes
+        self.lease_id += 1
+        return SpanBatch(spans, bytes, self.lease_id, self.owner_id)
+
+    def complete_batch(self, batch: SpanBatch) -> bool:
+        if self.leased_records == 0 or batch.lease_id != self.lease_id or batch.owner_id != self.owner_id:
+            return False
+        self.owned_bytes -= self.leased_bytes
+        self.leased_bytes = 0
+        self.leased_records = 0
+        batch.spans = []
+        return True

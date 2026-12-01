@@ -372,9 +372,10 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Non-recording span'ın geçerli propagation context'i.
 - [x] Conditional expression ve optional protocol inference sınırları `NOX-TYPE-005` ve `NOX-TYPE-006` olarak kaydedildi.
 - [x] Simple processor: pozitif exporter timeout bütçesi, monotonic süre kontrolü ve hassas metin içermeyen sonuçlar.
-- [ ] Bounded batch queue ve açık ownership transferi.
-- [ ] Queue capacity, max batch, scheduled delay, export/shutdown timeout.
-- [ ] Default overflow politikası ve visible dropped count.
+- [x] Kayıt ve bayt bütçeli FIFO batch kuyruğu. Aktif batch tamamlanana kadar bütçede kalıyor.
+- [x] Kuyruk kapasitesi ve batch başına kayıt sınırı uygulanıyor.
+- [ ] Scheduled delay ve batch export/shutdown timeout.
+- [x] `drop_newest` politikası ve ayrı doluluk/geçersiz kayıt sayaçları.
 - [ ] Request hot path'te nonblocking veya strictly bounded enqueue.
 - [ ] Export sırasında application lock tutulmadığı testi.
 - [ ] Force-flush barrier: çağrıdan önce kabul edilen kayıtları kapsar.

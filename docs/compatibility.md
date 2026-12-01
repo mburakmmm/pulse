@@ -404,6 +404,8 @@ record-only filtering, reentrant calls and repeated shutdown.
 The full local core suite passed on both backends. Remote verification for
 the processor commit is tracked in
 [CI run #31](https://github.com/mburakmmm/pulse/actions/runs/46586054863).
+All nine jobs passed for `31adfcaceec24485d93ddf97769f4339eb41bf99`,
+including the portable QBE and LLVM core matrix.
 
 ## Remaining audit work
 

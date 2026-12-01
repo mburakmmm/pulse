@@ -25,6 +25,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   TraceIdRatioBased and configurable ParentBased policies.
 - Add synchronous simple span processing with exporter timeout budgets and
   sanitized failure results.
+- Add a bounded FIFO span queue with drop-newest admission, defensive copies
+  and explicit batch lease completion.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

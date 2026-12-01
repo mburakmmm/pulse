@@ -229,4 +229,22 @@ Caller cancellation propagates. Flush has no queued work, and shutdown
 closes processor admission. The caller retains responsibility for the
 exporter's own flush and shutdown. Keep the processor on one owner.
 
+## Bounded span queue
+
+`BatchSpanQueue` copies eligible snapshots into an owner-local FIFO using
+the runtime queue record and byte limits. Full queues drop the newest
+snapshot and increment `dropped_full`. Invalid snapshots increment
+`dropped_invalid`. Record-only snapshots skip admission.
+
+`take_batch` transfers a batch of up to `max_batch_records` snapshots to
+the consumer. The queue keeps charging the batch's records and estimated
+owned bytes until `complete_batch(batch)`. One batch can be active.
+Completion checks the originating queue and lease number, then clears
+the batch's snapshot list. Use the snapshots until completion and release
+any aliases at that boundary. Queue and batch bookkeeping fields belong
+to the queue owner.
+
+Queue admission performs bounded local work. The scheduler, export drain
+and shared-worker lifecycle belong to the upcoming batch processor.
+
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

@@ -1,0 +1,9 @@
+class Token:
+    code: int
+
+    def __init__(self, code: int) -> None:
+        self.code = code
+
+first: Token = Token(7)
+second: Token = Token(7)
+print(first is second)
