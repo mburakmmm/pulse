@@ -395,6 +395,16 @@ sampling factory takes a required sampler and is exercised by the unit tests.
 passed all nine jobs for `1e5da1e38e788125d944aa60aa2dc7e399af2a63`.
 QBE and LLVM passed on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
 
+## Simple span processor evidence
+
+NOX 2.2.126 built and ran the synchronous processor tests with QBE and LLVM
+on macOS ARM64. The tests check timeout delivery, monotonic elapsed time,
+fixed diagnostics, partial export classification, cancellation propagation,
+record-only filtering, reentrant calls and repeated shutdown.
+The full local core suite passed on both backends. Remote verification for
+the processor commit is tracked in
+[CI run #31](https://github.com/mburakmmm/pulse/actions/runs/46586054863).
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

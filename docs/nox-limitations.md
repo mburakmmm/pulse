@@ -441,6 +441,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 5 — NOX 2.2.126 pin | `NOX-TYPE-002`, `NOX-TYPE-004` and `NOX-STR-002` verified fixed | Positive two-backend regression gates in core CI |
 | Phase 5 — context isolation and process propagation | No new NOX limitation observed | `trace_context_isolation_test.nox` with four configured workers and `run-trace-propagation-integration.sh` on QBE and LLVM |
 | Phase 6 — head sampling | `NOX-TYPE-005` and `NOX-TYPE-006` on 2.2.126 | Checker reproducers, separate sampling factory, and two-backend tests |
+| Phase 6 — simple span processor | No new NOX limitation observed | `simple_span_processor_test.nox` evaluates typed timeout and cancellation behavior on QBE and LLVM |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.
