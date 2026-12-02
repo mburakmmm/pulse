@@ -9,6 +9,7 @@ enum SpanQueueAdmission:
     Skipped
     Full
     Invalid
+    Closed
 
 class QueuedSpan:
     snapshot: SpanSnapshot
@@ -42,6 +43,7 @@ class BatchSpanQueue:
     owned_bytes: int
     leased_records: int
     leased_bytes: int
+    leased_entries: list[QueuedSpan]
     lease_id: int
     owner_id: str
     dropped_full: int
@@ -61,6 +63,7 @@ class BatchSpanQueue:
         self.owned_bytes = 0
         self.leased_records = 0
         self.leased_bytes = 0
+        self.leased_entries = []
         self.lease_id = 0
         self.owner_id = nox.crypto.secure_random_hex(16)
         self.dropped_full = 0
@@ -102,9 +105,9 @@ class BatchSpanQueue:
             self.dropped_invalid += min(1, 9223372036854775807 - self.dropped_invalid)
             return SpanQueueAdmission.Invalid
 
-    def take_batch(self) -> SpanBatch | None:
-        count: int = min(len(self.slots), self.max_batch_records)
-        if self.leased_records != 0 or count == 0:
+    def take_batch(self, record_limit: int = 9223372036854775807) -> SpanBatch | None:
+        count: int = min(min(len(self.slots), self.max_batch_records), record_limit)
+        if self.leased_records != 0 or count <= 0:
             return None
         if self.lease_id == 9223372036854775807:
             raise TelemetryError("span batch lease IDs exhausted")
@@ -113,6 +116,7 @@ class BatchSpanQueue:
         for index in range(count):
             entry: QueuedSpan = self.slots[self.head]
             spans.append(entry.snapshot)
+            self.leased_entries.append(entry)
             bytes += entry.owned_bytes
             del self.slots[self.head]
             self.head = (self.head + 1) % self.max_records
@@ -121,11 +125,36 @@ class BatchSpanQueue:
         self.lease_id += 1
         return SpanBatch(spans, bytes, self.lease_id, self.owner_id)
 
-    def complete_batch(self, batch: SpanBatch) -> bool:
-        if self.leased_records == 0 or batch.lease_id != self.lease_id or batch.owner_id != self.owner_id:
-            return False
-        self.owned_bytes -= self.leased_bytes
+    def owns_batch(self, batch: SpanBatch) -> bool:
+        return self.leased_records > 0 and batch.lease_id == self.lease_id and batch.owner_id == self.owner_id
+
+    def clear_lease(self, batch: SpanBatch) -> None:
         self.leased_bytes = 0
         self.leased_records = 0
+        self.leased_entries = []
         batch.spans = []
+
+    def complete_batch(self, batch: SpanBatch) -> bool:
+        if not self.owns_batch(batch):
+            return False
+        self.owned_bytes -= self.leased_bytes
+        self.clear_lease(batch)
         return True
+
+    def restore_batch(self, batch: SpanBatch) -> bool:
+        if not self.owns_batch(batch):
+            return False
+        index: int = self.leased_records
+        while index > 0:
+            index -= 1
+            self.head = self.max_records - 1 if self.head == 0 else self.head - 1
+            self.slots[self.head] = self.leased_entries[index]
+        self.clear_lease(batch)
+        return True
+
+    def discard_queued(self) -> int:
+        discarded: int = len(self.slots)
+        self.slots = {}
+        self.head = self.tail
+        self.owned_bytes = self.leased_bytes
+        return discarded

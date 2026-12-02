@@ -263,7 +263,28 @@ The exporter may already have sent a batch when its result arrives late.
 Failure and partial results use fixed diagnostic text. An exporter must
 release any references to the supplied snapshots before returning.
 
-The owner supplies the poll cadence on both QBE and LLVM. Worker scheduling,
-flush barriers, shutdown and retry are subsequent lifecycle work.
+The owner supplies the poll cadence on both QBE and LLVM.
+
+`force_flush()` captures the number of records waiting at entry and skips
+the scheduled delay for that FIFO prefix. An exporter callback can admit
+new spans within the queue budget. Those spans remain for a later poll or
+flush. Each export receives the smaller of the normal exporter timeout
+and the remaining whole milliseconds of the flush budget. If the budget
+expires before the exporter is called, the leased records return to the
+front of the queue with their original timestamps and byte charge.
+
+`shutdown()` closes admission before draining with the configured shutdown
+timeout. Unattempted records are discarded and counted in
+`dropped_shutdown` after timeout or cancellation. Cleanup releases the
+active lease before releasing the remaining queue. Calls after closure
+report `Closed` for admission, `Shutdown` for flush and `AlreadyShutdown`
+for repeated shutdown. A reentrant lifecycle call during an ordinary export
+returns `Timeout` and leaves that export in progress.
+
+The lifecycle methods report `Failed` if a batch failed or was partially
+rejected and the overall deadline did not expire. A failed or timed-out
+export attempt releases the batch. If an exporter already sent it, the
+processor's timeout cannot retract it. The exporter remains responsible for
+its I/O timeout and lifecycle. Worker scheduling and retry remain pending.
 
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

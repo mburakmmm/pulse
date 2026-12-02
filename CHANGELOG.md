@@ -29,6 +29,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   and explicit batch lease completion.
 - Add a caller-driven batch processor with record and time thresholds,
   timed export calls and lease cleanup after failures or cancellation.
+- Add a FIFO flush barrier and deadline-bounded shutdown with reported drops.
+  The lifecycle result enums now include `Failed` for export failures.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

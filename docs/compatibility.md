@@ -428,6 +428,7 @@ after cancellation.
 The full local core suite passed on both backends.
 Remote verification is tracked in
 [CI run #33](https://github.com/mburakmmm/pulse/actions/runs/46918663073).
+All nine jobs passed for `207be46e7ec077ee6e56d78e8f7b0a84e299f672`.
 
 ## Remaining audit work
 

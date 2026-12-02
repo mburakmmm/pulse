@@ -2,7 +2,7 @@ import nox.test
 from api.context import empty_context
 from api.tracing import Span, SpanSnapshot, Tracer
 from core.clock import TestClock
-from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
 from core.ids import SequenceIdGenerator
 from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
 from runtime.span_queue import SpanQueueAdmission
@@ -15,8 +15,10 @@ class ProbeBatchExporter:
     timeout_ms: int
     result: ExportResult
     names: list[str]
+    timeouts: list[int]
     processor: BatchSpanProcessor | None
     cancel: bool
+    expect_closed: bool
 
     def __init__(self, clock: TestClock) -> None:
         self.clock = clock
@@ -24,21 +26,47 @@ class ProbeBatchExporter:
         self.timeout_ms = 0
         self.result = ExportResult.Success
         self.names = []
+        self.timeouts = []
         self.processor = None
         self.cancel = False
+        self.expect_closed = False
 
     def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
         self.timeout_ms = timeout_ms
+        self.timeouts.append(timeout_ms)
         for snapshot in snapshots:
             self.names.append(snapshot.name)
         processor: BatchSpanProcessor | None = self.processor
         if processor is not None:
             nox.test.assert_true(processor.poll() is None, "nested poll cannot submit an active batch twice")
-            nox.test.assert_true(processor.on_end(snapshots[0]) == SpanQueueAdmission.Accepted, "admission can proceed during the callback")
+            if self.expect_closed:
+                nox.test.assert_true(processor.on_end(snapshots[0]) == SpanQueueAdmission.Closed, "shutdown closes admission before exporting")
+                nox.test.assert_true(processor.shutdown() == ShutdownResult.AlreadyShutdown, "nested shutdown sees closed state")
+            else:
+                nox.test.assert_true(processor.on_end(snapshots[0]) == SpanQueueAdmission.Accepted, "admission can proceed during the callback")
+                nox.test.assert_true(processor.force_flush() == FlushResult.Timeout, "nested flush cannot start another drain")
+                nox.test.assert_true(processor.shutdown() == ShutdownResult.Timeout, "nested shutdown leaves the active export intact")
         self.clock.advance(0, self.delay_ns)
         if self.cancel:
             raise CancelledError("private cancellation")
         return self.result
+
+class HandoffClock:
+    reads: int
+    now: int
+
+    def __init__(self) -> None:
+        self.reads = 0
+        self.now = 0
+
+    def wall_time_ns(self) -> int:
+        return 0
+
+    def monotonic_time_ns(self) -> int:
+        self.reads += 1
+        if self.reads == 4:
+            self.now = 6000000
+        return self.now
 
 def make_snapshot(tracer: Tracer, name: str) -> SpanSnapshot:
     span: Span = tracer.start_span(name, empty_context())
@@ -115,3 +143,83 @@ except CancelledError:
 nox.test.assert_true(cancelled, "export cancellation propagates")
 nox.test.assert_eq_int(processor.queue.owned_bytes, 0, "cancellation releases the leased bytes")
 nox.test.assert_true(processor.poll() is None, "processor can poll after cancellation")
+
+barrier_exporter: ProbeBatchExporter = ProbeBatchExporter(clock)
+barrier: BatchSpanProcessor = BatchSpanProcessor(barrier_exporter, clock, RuntimeLimits(6, 8192, 2, 4096, 7, 5, 10, 10, 0, 10))
+barrier_exporter.processor = barrier
+nox.test.assert_true(barrier.on_end(first) == SpanQueueAdmission.Accepted, "first pre-barrier record")
+nox.test.assert_true(barrier.on_end(second) == SpanQueueAdmission.Accepted, "second pre-barrier record")
+nox.test.assert_true(barrier.on_end(third) == SpanQueueAdmission.Accepted, "third pre-barrier record")
+nox.test.assert_true(barrier.force_flush() == FlushResult.Success, "flush ignores delay and drains its captured prefix")
+nox.test.assert_eq_int(len(barrier_exporter.names), 3, "exporter did not receive callback admissions")
+nox.test.assert_eq_str(barrier_exporter.names[2], "third", "final flush batch ends at the captured boundary")
+nox.test.assert_eq_int(barrier.queue.queued_records(), 2, "callback admissions remain for the next flush")
+barrier_exporter.processor = None
+nox.test.assert_true(barrier.force_flush() == FlushResult.Success, "next flush drains newly admitted records")
+nox.test.assert_true(barrier.force_flush() == FlushResult.Success, "empty flush is idempotent")
+nox.test.assert_eq_int(len(barrier_exporter.names), 5, "empty flush starts no export")
+nox.test.assert_true(barrier.on_end(first) == SpanQueueAdmission.Accepted, "successful shutdown has a pending record")
+nox.test.assert_true(barrier.shutdown() == ShutdownResult.Success, "shutdown exports a pending partial batch")
+nox.test.assert_eq_int(barrier.dropped_shutdown, 0, "successful shutdown discards no records")
+nox.test.assert_eq_int(len(barrier_exporter.names), 6, "shutdown bypasses the scheduled delay")
+
+timed_exporter: ProbeBatchExporter = ProbeBatchExporter(clock)
+timed_processor: BatchSpanProcessor = BatchSpanProcessor(timed_exporter, clock, RuntimeLimits(4, 8192, 1, 4096, 7, 10, 5, 9, 0, 9))
+timed_exporter.delay_ns = 3000000
+nox.test.assert_true(timed_processor.on_end(first) == SpanQueueAdmission.Accepted, "first timed record")
+nox.test.assert_true(timed_processor.on_end(second) == SpanQueueAdmission.Accepted, "second timed record")
+nox.test.assert_true(timed_processor.on_end(third) == SpanQueueAdmission.Accepted, "third timed record")
+nox.test.assert_true(timed_processor.force_flush() == FlushResult.Timeout, "flush reports when its total deadline expires")
+nox.test.assert_eq_int(timed_exporter.timeouts[0], 5, "first export is capped by flush timeout")
+nox.test.assert_eq_int(timed_exporter.timeouts[1], 2, "next export only receives remaining whole milliseconds")
+nox.test.assert_eq_int(timed_processor.queue.queued_records(), 1, "unattempted records remain after flush")
+nox.test.assert_true(timed_processor.on_end(first) == SpanQueueAdmission.Accepted, "timeout keeps admission open")
+
+timed_exporter.delay_ns = 9000000
+timed_exporter.processor = timed_processor
+timed_exporter.expect_closed = True
+nox.test.assert_true(timed_processor.shutdown() == ShutdownResult.Timeout, "shutdown reports deadline expiry")
+nox.test.assert_eq_int(timed_exporter.timeouts[2], 9, "shutdown clamps exporter budget")
+nox.test.assert_eq_int(timed_processor.dropped_shutdown, 1, "unattempted record is counted as discarded")
+nox.test.assert_eq_int(timed_processor.queue.owned_bytes, 0, "shutdown released queued and leased bytes")
+nox.test.assert_true(timed_processor.on_end(second) == SpanQueueAdmission.Closed, "later admission is rejected")
+nox.test.assert_true(timed_processor.force_flush() == FlushResult.Shutdown, "flush reports closed processor")
+nox.test.assert_true(timed_processor.poll() is None, "closed processor does no work")
+nox.test.assert_true(timed_processor.shutdown() == ShutdownResult.AlreadyShutdown, "repeated shutdown cannot alter diagnostics")
+nox.test.assert_eq_int(timed_processor.dropped_shutdown, 1, "drop count stays stable")
+
+handoff_clock: HandoffClock = HandoffClock()
+handoff_exporter: ProbeBatchExporter = ProbeBatchExporter(clock)
+handoff: BatchSpanProcessor = BatchSpanProcessor(handoff_exporter, handoff_clock, RuntimeLimits(4, 8192, 1, 4096, 7, 10, 5, 9, 0, 9))
+nox.test.assert_true(handoff.on_end(first) == SpanQueueAdmission.Accepted, "first handoff input")
+nox.test.assert_true(handoff.on_end(second) == SpanQueueAdmission.Accepted, "second handoff input")
+before_handoff: int = handoff.queue.owned_bytes
+nox.test.assert_true(handoff.force_flush() == FlushResult.Timeout, "deadline can expire before invoking the exporter")
+nox.test.assert_eq_int(len(handoff_exporter.names), 0, "expired handoff starts no new export")
+nox.test.assert_eq_int(handoff.queue.owned_bytes, before_handoff, "restored batch keeps its byte charge")
+nox.test.assert_true(handoff.force_flush() == FlushResult.Success, "restored records can be exported later")
+nox.test.assert_eq_str(handoff_exporter.names[0], "first", "restore retains the original FIFO position")
+nox.test.assert_eq_str(handoff_exporter.names[1], "second", "second record remains second")
+
+failed_exporter: ProbeBatchExporter = ProbeBatchExporter(clock)
+failed: BatchSpanProcessor = BatchSpanProcessor(failed_exporter, clock, limits)
+failed_exporter.result = ExportResult.Failure(ErrorKind.Unavailable, "private upstream failure")
+nox.test.assert_true(failed.on_end(first) == SpanQueueAdmission.Accepted, "failed export input")
+nox.test.assert_true(failed.force_flush() == FlushResult.Failed, "export failure is not reported as flush success")
+nox.test.assert_true(failed.on_end(second) == SpanQueueAdmission.Accepted, "failed shutdown input")
+nox.test.assert_true(failed.shutdown() == ShutdownResult.Failed, "export failure is not reported as shutdown success")
+
+cancel_exporter: ProbeBatchExporter = ProbeBatchExporter(clock)
+cancel_processor: BatchSpanProcessor = BatchSpanProcessor(cancel_exporter, clock, RuntimeLimits(4, 8192, 1, 4096, 7, 5, 10, 10, 0, 10))
+cancel_exporter.cancel = True
+nox.test.assert_true(cancel_processor.on_end(first) == SpanQueueAdmission.Accepted, "first cancellation input")
+nox.test.assert_true(cancel_processor.on_end(second) == SpanQueueAdmission.Accepted, "second cancellation input")
+shutdown_cancelled: bool = False
+try:
+    cancel_processor.shutdown()
+except CancelledError:
+    shutdown_cancelled = True
+nox.test.assert_true(shutdown_cancelled, "caller cancellation propagates during shutdown")
+nox.test.assert_eq_int(cancel_processor.dropped_shutdown, 1, "cancelled shutdown counts queued drops")
+nox.test.assert_eq_int(cancel_processor.queue.owned_bytes, 0, "cancelled shutdown clears ownership")
+nox.test.assert_true(cancel_processor.shutdown() == ShutdownResult.AlreadyShutdown, "cancelled shutdown stays closed")

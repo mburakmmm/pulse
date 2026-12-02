@@ -376,13 +376,14 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Kuyruk kapasitesi ve batch başına kayıt sınırı uygulanıyor.
 - [x] Batch dolunca veya en eski kaydın scheduled delay süresi dolunca açık `poll()` ile gönderim.
 - [x] Batch exporter’a timeout bütçesi iletiliyor ve geç tamamlanan işlem timeout olarak işaretleniyor.
-- [ ] Batch shutdown timeout ve deadline içinde drain/drop.
+- [x] Batch shutdown timeout. Kalan süre export’a aktarılıyor, gönderilemeyen kayıtlar sayılarak bırakılıyor.
 - [x] `drop_newest` politikası ve ayrı doluluk/geçersiz kayıt sayaçları.
-- [ ] Request hot path'te nonblocking veya strictly bounded enqueue.
+- [x] Caller-driven kayıt yolunda bounded enqueue. Export yalnız açık poll/flush/shutdown ile başlıyor.
 - [ ] Export sırasında application lock tutulmadığı testi.
-- [ ] Force-flush barrier: çağrıdan önce kabul edilen kayıtları kapsar.
-- [ ] Shutdown: yeni kaydı reddet, deadline içinde drain/drop, worker join.
-- [ ] Flush/shutdown idempotency.
+- [x] Force-flush bariyeri çağrıdan önce kabul edilen FIFO önekini kapsıyor. Sonraki kayıtlar kuyrukta kalıyor.
+- [x] Caller-driven shutdown yeni kayıtları reddediyor, kalanları deadline içinde gönderiyor veya sayarak bırakıyor.
+- [ ] Worker tabanlı shutdown: worker join ve paylaşılan kaynak ömrü.
+- [x] Boş flush ve tekrar shutdown belgelenmiş sonuçlar üretiyor.
 - [x] Çağıran kontrollü senkron batch poll yolu QBE ve LLVM’de çalışıyor.
 - [ ] Retryable/permanent/partial error modelinin processor yüzeyi.
 - [ ] Slow exporter, overflow, concurrent flush/record, shutdown race testleri.

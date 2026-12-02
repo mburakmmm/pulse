@@ -19,11 +19,13 @@ enum FlushResult:
     Success
     Timeout
     Shutdown
+    Failed
 
 enum ShutdownResult:
     Success
     Timeout
     AlreadyShutdown
+    Failed
 
 def export_succeeded(result: ExportResult) -> bool:
     match result:

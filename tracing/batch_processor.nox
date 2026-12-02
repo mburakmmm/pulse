@@ -1,6 +1,6 @@
 from api.tracing import SpanSnapshot
 from core.clock import Clock
-from core.errors import ErrorKind, ExportResult, TelemetryError
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
 from core.limits import RuntimeLimits
 from exporters.interface import TimedSpanBatchExporter
 from runtime.span_queue import BatchSpanQueue, SpanBatch, SpanQueueAdmission
@@ -12,25 +12,39 @@ class BatchSpanProcessor:
     queue: BatchSpanQueue
     scheduled_delay_ns: int
     export_timeout_ms: int
+    flush_timeout_ms: int
+    shutdown_timeout_ms: int
     exporting: bool
+    closed: bool
+    dropped_shutdown: int
 
     def __init__(self, exporter: TimedSpanBatchExporter, clock: Clock, limits: RuntimeLimits) -> None:
         if limits.scheduled_delay_ms <= 0 or limits.scheduled_delay_ms > 9223372036854:
             raise TelemetryError("span batch delay is out of range")
         if limits.export_timeout_ms <= 0 or limits.export_timeout_ms > 9223372036854:
             raise TelemetryError("span export timeout is out of range")
+        if limits.flush_timeout_ms <= 0 or limits.flush_timeout_ms > 9223372036854:
+            raise TelemetryError("span flush timeout is out of range")
+        if limits.shutdown_timeout_ms <= 0 or limits.shutdown_timeout_ms > 9223372036854:
+            raise TelemetryError("span shutdown timeout is out of range")
         self.exporter = exporter
         self.clock = clock
         self.queue = BatchSpanQueue(limits)
         self.scheduled_delay_ns = limits.scheduled_delay_ms * 1000000
         self.export_timeout_ms = limits.export_timeout_ms
+        self.flush_timeout_ms = limits.flush_timeout_ms
+        self.shutdown_timeout_ms = limits.shutdown_timeout_ms
         self.exporting = False
+        self.closed = False
+        self.dropped_shutdown = 0
 
     def on_end(self, snapshot: SpanSnapshot) -> SpanQueueAdmission:
+        if self.closed:
+            return SpanQueueAdmission.Closed
         return self.queue.enqueue(snapshot, self.clock.monotonic_time_ns())
 
     def poll(self) -> ExportResult | None:
-        if self.exporting:
+        if self.exporting or self.closed:
             return None
         oldest: int | None = self.queue.oldest_enqueue_ns()
         if oldest is None:
@@ -43,14 +57,14 @@ class BatchSpanProcessor:
         batch: SpanBatch | None = self.queue.take_batch()
         if batch is None:
             return None
+        return self.send_batch(batch, self.export_timeout_ms, now)
+
+    def send_batch(self, batch: SpanBatch, timeout_ms: int, started: int) -> ExportResult:
         self.exporting = True
         try:
-            started: int = self.clock.monotonic_time_ns()
-            if started < 0:
-                return ExportResult.Failure(ErrorKind.InvalidState, "invalid monotonic clock")
             count: int = len(batch.spans)
-            result: ExportResult = self.exporter.export_batch_with_timeout(batch.spans, self.export_timeout_ms)
-            return check_export_result(result, count, started, self.clock.monotonic_time_ns(), self.export_timeout_ms)
+            result: ExportResult = self.exporter.export_batch_with_timeout(batch.spans, timeout_ms)
+            return check_export_result(result, count, started, self.clock.monotonic_time_ns(), timeout_ms)
         except CancelledError as error:
             raise error
         except Exception:
@@ -58,3 +72,69 @@ class BatchSpanProcessor:
         finally:
             self.queue.complete_batch(batch)
             self.exporting = False
+
+    def drain(self, budget_ms: int) -> FlushResult:
+        # FIFO plus the captured count excludes admissions made by callbacks.
+        remaining: int = self.queue.queued_records()
+        if remaining == 0:
+            return FlushResult.Success
+        started: int = self.clock.monotonic_time_ns()
+        if started < 0:
+            return FlushResult.Failed
+        now: int = started
+        budget_ns: int = budget_ms * 1000000
+        outcome: FlushResult = FlushResult.Success
+        while remaining > 0:
+            remaining_ms: int = (budget_ns - (now - started)) // 1000000
+            if remaining_ms <= 0:
+                return FlushResult.Timeout
+            batch: SpanBatch | None = self.queue.take_batch(remaining)
+            if batch is None:
+                return FlushResult.Failed
+            export_started: int = -1
+            try:
+                export_started = self.clock.monotonic_time_ns()
+            finally:
+                if export_started < now:
+                    self.queue.restore_batch(batch)
+            if export_started < now:
+                return FlushResult.Failed
+            remaining_ms = (budget_ns - (export_started - started)) // 1000000
+            if remaining_ms <= 0:
+                self.queue.restore_batch(batch)
+                return FlushResult.Timeout
+            remaining -= len(batch.spans)
+            result: ExportResult = self.send_batch(batch, min(self.export_timeout_ms, remaining_ms), export_started)
+            if not export_succeeded(result):
+                outcome = FlushResult.Failed
+            finished: int = self.clock.monotonic_time_ns()
+            if finished < export_started:
+                return FlushResult.Failed
+            if finished - started >= budget_ns:
+                return FlushResult.Timeout
+            now = finished
+        return outcome
+
+    def force_flush(self) -> FlushResult:
+        if self.closed:
+            return FlushResult.Shutdown
+        if self.exporting:
+            return FlushResult.Timeout
+        return self.drain(self.flush_timeout_ms)
+
+    def shutdown(self) -> ShutdownResult:
+        if self.closed:
+            return ShutdownResult.AlreadyShutdown
+        if self.exporting:
+            return ShutdownResult.Timeout
+        self.closed = True
+        try:
+            outcome: FlushResult = self.drain(self.shutdown_timeout_ms)
+            if outcome == FlushResult.Timeout:
+                return ShutdownResult.Timeout
+            if outcome != FlushResult.Success:
+                return ShutdownResult.Failed
+            return ShutdownResult.Success
+        finally:
+            discarded: int = self.queue.discard_queued()
+            self.dropped_shutdown += min(discarded, 9223372036854775807 - self.dropped_shutdown)
