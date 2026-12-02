@@ -259,6 +259,7 @@ The `TimedSpanBatchExporter` receives the configured timeout in milliseconds
 and owns its blocking I/O deadlines. The processor measures elapsed
 monotonic time and classifies late completion as a timeout. Success,
 failure, partial rejection and cancellation all release the active lease.
+The exporter may already have sent a batch when its result arrives late.
 Failure and partial results use fixed diagnostic text. An exporter must
 release any references to the supplied snapshots before returning.
 

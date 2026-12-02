@@ -417,6 +417,18 @@ stale and foreign batch completions. Remote verification is tracked in
 All nine jobs passed for `7bfb4a31286755323f418ca744bcca28d7b80073`,
 including the QBE and LLVM core matrix.
 
+## Caller-driven batch export evidence
+
+The batch, simple and queue unit tests built and ran with the pinned
+NOX 2.2.126 release on macOS ARM64 using QBE and LLVM. They cover both
+poll thresholds, FIFO order, the per-export timeout, sanitized partial
+results, admission during an exporter callback and releasing a batch
+after cancellation.
+
+The full local core suite passed on both backends.
+Remote verification is tracked in
+[CI run #33](https://github.com/mburakmmm/pulse/actions/runs/46918663073).
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
