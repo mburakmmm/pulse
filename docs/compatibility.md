@@ -430,6 +430,19 @@ Remote verification is tracked in
 [CI run #33](https://github.com/mburakmmm/pulse/actions/runs/46918663073).
 All nine jobs passed for `207be46e7ec077ee6e56d78e8f7b0a84e299f672`.
 
+## Batch flush and shutdown evidence
+
+With pinned NOX 2.2.126 on macOS ARM64, batch lifecycle tests passed on
+QBE and LLVM. They verify the captured FIFO boundary when callbacks admit
+new spans, remaining timeout budgets across exports, restoration when the
+deadline expires before handoff, and cleanup after shutdown failure or
+cancellation.
+
+The full local core suite passed on both backends.
+[CI run #34](https://github.com/mburakmmm/pulse/actions/runs/46928289296)
+passed all nine jobs for `be07fba6007e6f17b54d0314f642af78405138a1`.
+QBE and LLVM passed on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

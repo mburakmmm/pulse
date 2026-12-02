@@ -384,6 +384,7 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Caller-driven shutdown yeni kayıtları reddediyor, kalanları deadline içinde gönderiyor veya sayarak bırakıyor.
 - [ ] Worker tabanlı shutdown: worker join ve paylaşılan kaynak ömrü.
 - [x] Boş flush ve tekrar shutdown belgelenmiş sonuçlar üretiyor.
+- [x] Flush ve shutdown [CI run #34](https://github.com/mburakmmm/pulse/actions/runs/46928289296) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [x] Çağıran kontrollü senkron batch poll yolu QBE ve LLVM’de çalışıyor.
 - [ ] Retryable/permanent/partial error modelinin processor yüzeyi.
 - [ ] Slow exporter, overflow, concurrent flush/record, shutdown race testleri.
