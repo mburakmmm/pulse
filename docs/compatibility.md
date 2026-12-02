@@ -407,6 +407,16 @@ the processor commit is tracked in
 All nine jobs passed for `31adfcaceec24485d93ddf97769f4339eb41bf99`,
 including the portable QBE and LLVM core matrix.
 
+## Bounded span queue evidence
+
+The full local core suite passed with QBE and LLVM on NOX 2.2.126. The
+queue unit test checks FIFO wraparound, record and byte limits including
+the active batch, drop-newest accounting, defensive copies, and duplicate,
+stale and foreign batch completions. Remote verification is tracked in
+[CI run #32](https://github.com/mburakmmm/pulse/actions/runs/46592769289).
+All nine jobs passed for `7bfb4a31286755323f418ca744bcca28d7b80073`,
+including the QBE and LLVM core matrix.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

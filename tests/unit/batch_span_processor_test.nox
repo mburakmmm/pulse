@@ -1,0 +1,117 @@
+import nox.test
+from api.context import empty_context
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.clock import TestClock
+from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
+from core.ids import SequenceIdGenerator
+from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
+from runtime.span_queue import SpanQueueAdmission
+from tracing.batch_processor import BatchSpanProcessor
+from tracing.provider import RecordingTracerProvider
+
+class ProbeBatchExporter:
+    clock: TestClock
+    delay_ns: int
+    timeout_ms: int
+    result: ExportResult
+    names: list[str]
+    processor: BatchSpanProcessor | None
+    cancel: bool
+
+    def __init__(self, clock: TestClock) -> None:
+        self.clock = clock
+        self.delay_ns = 0
+        self.timeout_ms = 0
+        self.result = ExportResult.Success
+        self.names = []
+        self.processor = None
+        self.cancel = False
+
+    def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
+        self.timeout_ms = timeout_ms
+        for snapshot in snapshots:
+            self.names.append(snapshot.name)
+        processor: BatchSpanProcessor | None = self.processor
+        if processor is not None:
+            nox.test.assert_true(processor.poll() is None, "nested poll cannot submit an active batch twice")
+            nox.test.assert_true(processor.on_end(snapshots[0]) == SpanQueueAdmission.Accepted, "admission can proceed during the callback")
+        self.clock.advance(0, self.delay_ns)
+        if self.cancel:
+            raise CancelledError("private cancellation")
+        return self.result
+
+def make_snapshot(tracer: Tracer, name: str) -> SpanSnapshot:
+    span: Span = tracer.start_span(name, empty_context())
+    span.end()
+    snapshot: SpanSnapshot | None = span.take_snapshot()
+    if snapshot is None:
+        raise TelemetryError("expected an ended snapshot")
+    return snapshot
+
+def sent(processor: BatchSpanProcessor) -> ExportResult:
+    result: ExportResult | None = processor.poll()
+    if result is None:
+        raise TelemetryError("expected attempted export")
+    return result
+
+clock: TestClock = TestClock(100, 100)
+tracer: Tracer = RecordingTracerProvider(clock, SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("batch", None, None)
+first: SpanSnapshot = make_snapshot(tracer, "first")
+second: SpanSnapshot = make_snapshot(tracer, "second")
+third: SpanSnapshot = make_snapshot(tracer, "third")
+
+exporter: ProbeBatchExporter = ProbeBatchExporter(clock)
+limits: RuntimeLimits = RuntimeLimits(4, 8192, 3, 4096, 7, 5, 10, 10, 0, 10)
+processor: BatchSpanProcessor = BatchSpanProcessor(exporter, clock, limits)
+nox.test.assert_true(processor.poll() is None, "empty poll is idle")
+nox.test.assert_true(processor.on_end(first) == SpanQueueAdmission.Accepted, "first is queued")
+clock.advance(0, 6000000)
+nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Accepted, "second is queued")
+nox.test.assert_true(processor.poll() is None, "partial batch waits until the oldest record is due")
+nox.test.assert_eq_int(len(exporter.names), 0, "admission never calls exporter")
+clock.advance(0, 1000000)
+nox.test.assert_true(export_succeeded(sent(processor)), "partial batch is sent at the exact delay")
+nox.test.assert_eq_int(exporter.timeout_ms, 5, "exporter receives the configured timeout")
+nox.test.assert_eq_int(len(exporter.names), 2, "only pending records are sent")
+nox.test.assert_eq_str(exporter.names[0], "first", "oldest is first")
+nox.test.assert_eq_str(exporter.names[1], "second", "recent record follows")
+
+nox.test.assert_true(processor.on_end(first) == SpanQueueAdmission.Accepted, "admission after release")
+nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Accepted, "partial batch can refill")
+nox.test.assert_true(processor.on_end(third) == SpanQueueAdmission.Accepted, "batch reaches record limit")
+exporter.processor = processor
+exporter.delay_ns = 5000000
+timed: ExportResult = sent(processor)
+match timed:
+    case ExportResult.Failure(kind, message):
+        nox.test.assert_true(kind == ErrorKind.Timeout, "late completion is classified as timeout")
+        nox.test.assert_eq_str(message, "span export deadline reached", "timeout is safe")
+    case _:
+        nox.test.assert_true(False, "expected a timeout")
+nox.test.assert_eq_int(processor.queue.leased_records, 0, "timeout releases the active batch")
+nox.test.assert_eq_int(processor.queue.queued_records(), 1, "callback admission remains queued")
+nox.test.assert_true(processor.poll() is None, "callback record uses its own scheduling timestamp")
+
+exporter.processor = None
+exporter.delay_ns = 0
+exporter.result = ExportResult.Partial(1, "private upstream detail")
+clock.advance(0, 2000000)
+partial: ExportResult = sent(processor)
+match partial:
+    case ExportResult.Partial(rejected, detail):
+        nox.test.assert_eq_int(rejected, 1, "partial count is preserved")
+        nox.test.assert_eq_str(detail, "span exporter rejected a record", "raw partial text is removed")
+    case _:
+        nox.test.assert_true(False, "expected partial success")
+
+nox.test.assert_true(processor.on_end(third) == SpanQueueAdmission.Accepted, "ready for cancellation")
+clock.advance(0, 7000000)
+exporter.cancel = True
+cancelled: bool = False
+try:
+    processor.poll()
+except CancelledError:
+    cancelled = True
+nox.test.assert_true(cancelled, "export cancellation propagates")
+nox.test.assert_eq_int(processor.queue.owned_bytes, 0, "cancellation releases the leased bytes")
+nox.test.assert_true(processor.poll() is None, "processor can poll after cancellation")

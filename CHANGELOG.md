@@ -27,6 +27,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   sanitized failure results.
 - Add a bounded FIFO span queue with drop-newest admission, defensive copies
   and explicit batch lease completion.
+- Add a caller-driven batch processor with record and time thresholds,
+  timed export calls and lease cleanup after failures or cancellation.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

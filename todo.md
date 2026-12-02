@@ -374,14 +374,16 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Simple processor: pozitif exporter timeout bütçesi, monotonic süre kontrolü ve hassas metin içermeyen sonuçlar.
 - [x] Kayıt ve bayt bütçeli FIFO batch kuyruğu. Aktif batch tamamlanana kadar bütçede kalıyor.
 - [x] Kuyruk kapasitesi ve batch başına kayıt sınırı uygulanıyor.
-- [ ] Scheduled delay ve batch export/shutdown timeout.
+- [x] Batch dolunca veya en eski kaydın scheduled delay süresi dolunca açık `poll()` ile gönderim.
+- [x] Batch exporter’a timeout bütçesi iletiliyor ve geç tamamlanan işlem timeout olarak işaretleniyor.
+- [ ] Batch shutdown timeout ve deadline içinde drain/drop.
 - [x] `drop_newest` politikası ve ayrı doluluk/geçersiz kayıt sayaçları.
 - [ ] Request hot path'te nonblocking veya strictly bounded enqueue.
 - [ ] Export sırasında application lock tutulmadığı testi.
 - [ ] Force-flush barrier: çağrıdan önce kabul edilen kayıtları kapsar.
 - [ ] Shutdown: yeni kaydı reddet, deadline içinde drain/drop, worker join.
 - [ ] Flush/shutdown idempotency.
-- [ ] QBE cooperative/sync fallback; sahte paralellik yok.
+- [x] Çağıran kontrollü senkron batch poll yolu QBE ve LLVM’de çalışıyor.
 - [ ] Retryable/permanent/partial error modelinin processor yüzeyi.
 - [ ] Slow exporter, overflow, concurrent flush/record, shutdown race testleri.
 - [ ] Worker cancellation ve freed-state erişimi stress testi.

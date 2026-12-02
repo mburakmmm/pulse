@@ -3,6 +3,24 @@ from core.clock import Clock
 from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError
 from exporters.interface import TimedSpanExporter
 
+def sanitize_export_result(result: ExportResult, count: int) -> ExportResult:
+    match result:
+        case ExportResult.Failure(kind, _):
+            return ExportResult.Failure(kind, "span exporter failed")
+        case ExportResult.Partial(rejected, _):
+            if rejected <= 0 or rejected > count:
+                return ExportResult.Failure(ErrorKind.Permanent, "invalid span export response")
+            return ExportResult.Partial(rejected, "span exporter rejected records" if rejected > 1 else "span exporter rejected a record")
+        case ExportResult.Success:
+            return ExportResult.Success
+
+def check_export_result(result: ExportResult, count: int, started: int, finished: int, timeout_ms: int) -> ExportResult:
+    if finished < started:
+        return ExportResult.Failure(ErrorKind.InvalidState, "monotonic clock moved backwards")
+    if finished - started >= timeout_ms * 1000000:
+        return ExportResult.Failure(ErrorKind.Timeout, "span export deadline reached")
+    return sanitize_export_result(result, count)
+
 class SimpleSpanProcessor:
     exporter: TimedSpanExporter
     clock: Clock
@@ -30,20 +48,7 @@ class SimpleSpanProcessor:
             if started < 0:
                 return ExportResult.Failure(ErrorKind.InvalidState, "invalid monotonic clock")
             result: ExportResult = self.exporter.export_span_with_timeout(snapshot, self.timeout_ms)
-            elapsed_at: int = self.clock.monotonic_time_ns()
-            if elapsed_at < started:
-                return ExportResult.Failure(ErrorKind.InvalidState, "monotonic clock moved backwards")
-            if elapsed_at - started >= self.timeout_ms * 1000000:
-                return ExportResult.Failure(ErrorKind.Timeout, "span export deadline reached")
-            match result:
-                case ExportResult.Failure(kind, _):
-                    return ExportResult.Failure(kind, "span exporter failed")
-                case ExportResult.Partial(rejected, _):
-                    if rejected != 1:
-                        return ExportResult.Failure(ErrorKind.Permanent, "invalid span export response")
-                    return ExportResult.Partial(rejected, "span exporter rejected a record")
-                case ExportResult.Success:
-                    return ExportResult.Success
+            return check_export_result(result, 1, started, self.clock.monotonic_time_ns(), self.timeout_ms)
         except CancelledError as error:
             raise error
         except Exception:

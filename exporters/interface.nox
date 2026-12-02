@@ -29,6 +29,10 @@ protocol TimedSpanExporter:
     def export_span_with_timeout(self, snapshot: SpanSnapshot, timeout_ms: int) -> ExportResult:
         pass
 
+protocol TimedSpanBatchExporter:
+    def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
+        pass
+
 def export_ended_span(span: Span, exporter: SpanExporter) -> ExportResult:
     snapshot: SpanSnapshot | None = span.take_snapshot()
     if snapshot is None:

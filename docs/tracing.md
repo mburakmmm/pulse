@@ -244,7 +244,25 @@ the batch's snapshot list. Use the snapshots until completion and release
 any aliases at that boundary. Queue and batch bookkeeping fields belong
 to the queue owner.
 
-Queue admission performs bounded local work. The scheduler, export drain
-and shared-worker lifecycle belong to the upcoming batch processor.
+Queue admission performs bounded local work.
+
+## Caller-driven batch processor
+
+`BatchSpanProcessor(exporter, clock, limits)` accepts ended snapshots
+through `on_end`. Admission copies into the queue without invoking the
+exporter. The owner calls `poll()` to submit up to one batch when the
+configured record threshold is met or when the oldest queued record has
+waited for `scheduled_delay_ms`. A newer record does not reset the timer.
+`None` means no batch was attempted.
+
+The `TimedSpanBatchExporter` receives the configured timeout in milliseconds
+and owns its blocking I/O deadlines. The processor measures elapsed
+monotonic time and classifies late completion as a timeout. Success,
+failure, partial rejection and cancellation all release the active lease.
+Failure and partial results use fixed diagnostic text. An exporter must
+release any references to the supplied snapshots before returning.
+
+The owner supplies the poll cadence on both QBE and LLVM. Worker scheduling,
+flush barriers, shutdown and retry are subsequent lifecycle work.
 
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

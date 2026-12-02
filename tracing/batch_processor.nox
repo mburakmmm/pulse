@@ -1,0 +1,60 @@
+from api.tracing import SpanSnapshot
+from core.clock import Clock
+from core.errors import ErrorKind, ExportResult, TelemetryError
+from core.limits import RuntimeLimits
+from exporters.interface import TimedSpanBatchExporter
+from runtime.span_queue import BatchSpanQueue, SpanBatch, SpanQueueAdmission
+from tracing.processor import check_export_result
+
+class BatchSpanProcessor:
+    exporter: TimedSpanBatchExporter
+    clock: Clock
+    queue: BatchSpanQueue
+    scheduled_delay_ns: int
+    export_timeout_ms: int
+    exporting: bool
+
+    def __init__(self, exporter: TimedSpanBatchExporter, clock: Clock, limits: RuntimeLimits) -> None:
+        if limits.scheduled_delay_ms <= 0 or limits.scheduled_delay_ms > 9223372036854:
+            raise TelemetryError("span batch delay is out of range")
+        if limits.export_timeout_ms <= 0 or limits.export_timeout_ms > 9223372036854:
+            raise TelemetryError("span export timeout is out of range")
+        self.exporter = exporter
+        self.clock = clock
+        self.queue = BatchSpanQueue(limits)
+        self.scheduled_delay_ns = limits.scheduled_delay_ms * 1000000
+        self.export_timeout_ms = limits.export_timeout_ms
+        self.exporting = False
+
+    def on_end(self, snapshot: SpanSnapshot) -> SpanQueueAdmission:
+        return self.queue.enqueue(snapshot, self.clock.monotonic_time_ns())
+
+    def poll(self) -> ExportResult | None:
+        if self.exporting:
+            return None
+        oldest: int | None = self.queue.oldest_enqueue_ns()
+        if oldest is None:
+            return None
+        now: int = self.clock.monotonic_time_ns()
+        if now < oldest:
+            return ExportResult.Failure(ErrorKind.InvalidState, "monotonic clock moved backwards")
+        if self.queue.queued_records() < self.queue.max_batch_records and now - oldest < self.scheduled_delay_ns:
+            return None
+        batch: SpanBatch | None = self.queue.take_batch()
+        if batch is None:
+            return None
+        self.exporting = True
+        try:
+            started: int = self.clock.monotonic_time_ns()
+            if started < 0:
+                return ExportResult.Failure(ErrorKind.InvalidState, "invalid monotonic clock")
+            count: int = len(batch.spans)
+            result: ExportResult = self.exporter.export_batch_with_timeout(batch.spans, self.export_timeout_ms)
+            return check_export_result(result, count, started, self.clock.monotonic_time_ns(), self.export_timeout_ms)
+        except CancelledError as error:
+            raise error
+        except Exception:
+            return ExportResult.Failure(ErrorKind.Permanent, "span exporter raised an exception")
+        finally:
+            self.queue.complete_batch(batch)
+            self.exporting = False

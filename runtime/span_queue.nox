@@ -13,10 +13,12 @@ enum SpanQueueAdmission:
 class QueuedSpan:
     snapshot: SpanSnapshot
     owned_bytes: int
+    enqueued_ns: int
 
-    def __init__(self, snapshot: SpanSnapshot, owned_bytes: int) -> None:
+    def __init__(self, snapshot: SpanSnapshot, owned_bytes: int, enqueued_ns: int) -> None:
         self.snapshot = snapshot
         self.owned_bytes = owned_bytes
+        self.enqueued_ns = enqueued_ns
 
 class SpanBatch:
     spans: list[SpanSnapshot]
@@ -71,9 +73,17 @@ class BatchSpanQueue:
         self.dropped_full += min(1, 9223372036854775807 - self.dropped_full)
         return SpanQueueAdmission.Full
 
-    def enqueue(self, snapshot: SpanSnapshot) -> SpanQueueAdmission:
+    def oldest_enqueue_ns(self) -> int | None:
+        if len(self.slots) == 0:
+            return None
+        return self.slots[self.head].enqueued_ns
+
+    def enqueue(self, snapshot: SpanSnapshot, enqueued_ns: int = 0) -> SpanQueueAdmission:
         if not snapshot.exportable:
             return SpanQueueAdmission.Skipped
+        if enqueued_ns < 0:
+            self.dropped_invalid += min(1, 9223372036854775807 - self.dropped_invalid)
+            return SpanQueueAdmission.Invalid
         available: int = self.max_bytes - self.owned_bytes
         if len(self.slots) >= self.max_records - self.leased_records or available < 64:
             return self.drop_full()
@@ -82,7 +92,7 @@ class BatchSpanQueue:
             budget.reserve(64)
             copied: SpanSnapshot = budget.copy_snapshot(snapshot)
             cost: int = available - budget.remaining
-            self.slots[self.tail] = QueuedSpan(copied, cost)
+            self.slots[self.tail] = QueuedSpan(copied, cost, enqueued_ns)
             self.tail = (self.tail + 1) % self.max_records
             self.owned_bytes += cost
             return SpanQueueAdmission.Accepted
