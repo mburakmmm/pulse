@@ -172,6 +172,26 @@ design boundaries.
 - Remaining Pulse work: pin OTLP schemas and prove emitted OTLP with an independent
   decoder and real Collector before advertising interoperability.
 
+### NOX-CAP-PROTOBUF-002 — No packed fixed-width Writer helpers
+
+- Status: `DESIGN-LIMIT` in Pulse's NOX `2.2.126` pin.
+- Evidence: The installed public `nox/protobuf.nox` exposes `packed_varints`
+  and scalar `fixed64` and `double` methods. `noxc check` reports
+  `UndefinedMethod` for both packed fixed-width calls in this probe:
+
+  ```nox
+  import nox.protobuf
+  from nox.protobuf import Writer
+  writer: Writer = nox.protobuf.writer()
+  writer.packed_fixed64(1, [1])
+  writer.packed_doubles(2, [2.5])
+  ```
+
+- Pulse consequence: Histogram bucket counts and explicit bounds use valid
+  unpacked protobuf fields. Independently decoded values match the packed
+  reference fixture on QBE and LLVM. The payload budget counts the actual
+  serialized bytes.
+
 ### NOX-CAP-GRPC-001 — No public gRPC client
 
 - Status: `CLOSED` as a language capability by NOX `2.1.33`–`2.1.42`.
@@ -468,6 +488,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 6 — batch worker lifecycle | `NOX-ASYNC-002` on 2.2.126 | Direct-await checker probe and hosted worker concurrency test |
 | Phase 6 — worker flush barrier | No new NOX limitation observed | Four-worker FIFO barrier and timeout tests on QBE and LLVM |
 | Phase 6 — bounded batch retry | No new NOX limitation observed | Injected-clock retry tests and hosted worker retry on QBE and LLVM |
+| Phase 7 — OTLP metrics encoding | `NOX-CAP-PROTOBUF-002` on 2.2.126 | Checker probe and packed-reference decode comparison on QBE and LLVM |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

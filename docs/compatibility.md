@@ -515,14 +515,30 @@ macOS ARM64 and Windows x64.
 The encoder consumes recorded snapshots. It emits one resource and
 scope envelope per exportable span in input order, preserving each
 span's metadata. The configured byte limit includes every envelope
-and the length prefixes. Standalone binary attributes are pending in
-the Pulse attribute model. Metrics encoding and HTTP transport are
-pending.
+and the length prefixes. Standalone binary attributes and HTTP transport
+are pending.
+
+### Pulse metrics request encoding
+
+One request uses the supplied Resource and preserves metric order.
+Consecutive instruments with matching scope metadata share a scope
+envelope. Case-insensitive name collisions within a scope are rejected
+at encoding time. Registered instruments without recorded points do
+not emit a metric. Manual data points with sensitive, duplicate or
+empty attribute keys are rejected to preserve series identity.
+
+Counter and UpDownCounter use cumulative Sum with signed fixed-width
+values. Histograms validate shape, totals and bounds. Histogram sums are
+omitted for negative observations or unknown extrema. An explicit empty
+histogram carries a zero sum and no extrema. Histogram buckets and
+boundaries use the protobuf unpacked representation as documented in
+[the NOX limitation register](nox-limitations.md#nox-cap-protobuf-002--no-packed-fixed-width-writer-helpers).
+Both backends emit identical bytes, and `protoc 36.2` decodes them to the
+independent metrics fixtures.
 
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
-- Decode Pulse-produced metrics payloads against the vendored OTLP schema.
 - Real OpenTelemetry Collector integration.
 - Optional gRPC and UDP integration only if Pulse elects to support those exporters.
 

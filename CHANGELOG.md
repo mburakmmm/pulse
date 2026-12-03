@@ -42,6 +42,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 - Encode bounded OTLP trace requests with exact timestamps and raw trace,
   span and parent IDs. Verify Pulse's LLVM and QBE output with protoc
   and preserve the known parent locality through span snapshots.
+- Encode cumulative OTLP metrics for Counter, UpDownCounter and explicit
+  Histogram. Preserve signed integer totals and timestamps and verify
+  both backends with independent protobuf decoding.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

@@ -5,7 +5,6 @@ from nox.protobuf import Writer
 from core.attributes import AttributeSet, AttributeValue, is_finite, is_sensitive_key
 from core.errors import TelemetryError
 from core.resource import Resource
-from core.scope import InstrumentationScope
 
 def varint_size(value: int) -> int:
     if value < 0:
@@ -123,11 +122,18 @@ def write_any_value(target: OtlpWriter, value: AttributeValue) -> None:
                 array_texts.message(1, element_text)
             target.message(5, array_texts)
 
-def write_attributes(target: OtlpWriter, field: int, dropped_field: int, attributes: AttributeSet) -> None:
+def request_writer(max_payload_bytes: int) -> OtlpWriter:
+    if max_payload_bytes <= 0 or max_payload_bytes > 67108864:
+        raise TelemetryError("OTLP max_payload_bytes must be within 1..67108864")
+    return OtlpWriter(max_payload_bytes)
+
+def write_attributes(target: OtlpWriter, field: int, dropped_field: int | None, attributes: AttributeSet) -> None:
     dropped: int = min(max(0, attributes.dropped_count), 4294967295)
     seen: dict[str, bool] = {}
     for entry in attributes.entries:
         if entry.key == "" or is_sensitive_key(entry.key) or entry.key in seen:
+            if dropped_field is None:
+                raise TelemetryError("invalid OTLP metric data point attributes")
             dropped = min(dropped + 1, 4294967295)
             continue
         key_value: OtlpWriter = target.child(field)
@@ -137,12 +143,13 @@ def write_attributes(target: OtlpWriter, field: int, dropped_field: int, attribu
         key_value.message(2, value)
         target.message(field, key_value)
         seen[entry.key] = True
-    target.dropped(dropped_field, dropped)
+    if dropped_field is not None:
+        target.dropped(dropped_field, dropped)
 
 def write_resource(target: OtlpWriter, resource: Resource) -> None:
     write_attributes(target, 1, 2, resource.attributes)
 
-def write_scope(target: OtlpWriter, scope: InstrumentationScope) -> None:
-    target.optional_text(1, scope.name)
-    target.optional_text(2, scope.version)
-    write_attributes(target, 3, 4, scope.attributes)
+def write_scope(target: OtlpWriter, name: str, version: str | None, attributes: AttributeSet) -> None:
+    target.optional_text(1, name)
+    target.optional_text(2, version)
+    write_attributes(target, 3, 4, attributes)

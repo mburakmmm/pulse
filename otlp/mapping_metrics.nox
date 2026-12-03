@@ -1,0 +1,172 @@
+from core.attributes import AttributeSet, is_finite
+from core.errors import TelemetryError
+from core.resource import Resource
+from metrics.counter_storage import CounterStorageSnapshot
+from metrics.histogram import HistogramSnapshot
+from metrics.histogram_storage import HistogramStorageSnapshot
+from metrics.instruments import InstrumentKind, validate_instrument_name, validate_instrument_unit
+from metrics.model import MetricCollection, MetricData, MetricSnapshot
+from metrics.updown_storage import UpDownStorageSnapshot
+from otlp.protobuf import OtlpWriter, request_writer, write_attributes, write_resource, write_scope
+
+CUMULATIVE_TEMPORALITY: int = 2
+
+def has_points(data: MetricData) -> bool:
+    match data:
+        case MetricData.Counter(counter):
+            return len(counter.points) > 0
+        case MetricData.UpDownCounter(updown):
+            return len(updown.points) > 0
+        case MetricData.Histogram(histogram):
+            return len(histogram.points) > 0
+
+def write_point_time(target: OtlpWriter, metric: MetricSnapshot) -> None:
+    if metric.start_time_ns > 0:
+        target.fixed64(2, metric.start_time_ns)
+    target.fixed64(3, metric.time_ns)
+
+def write_integer_point(target: OtlpWriter, metric: MetricSnapshot, value: int, attributes: AttributeSet) -> None:
+    point: OtlpWriter = target.child(1)
+    write_point_time(point, metric)
+    # NumberDataPoint.as_int is sfixed64, including when the selected value is zero.
+    point.fixed64(6, value)
+    write_attributes(point, 7, None, attributes)
+    target.message(1, point)
+
+def write_counter(target: OtlpWriter, metric: MetricSnapshot, data: CounterStorageSnapshot) -> None:
+    if metric.descriptor.kind != InstrumentKind.Counter:
+        raise TelemetryError("OTLP counter data does not match the descriptor kind")
+    sum_message: OtlpWriter = target.child(7)
+    for point in data.points:
+        if point.total < 0:
+            raise TelemetryError("OTLP monotonic sum must be nonnegative")
+        write_integer_point(sum_message, metric, point.total, point.attributes)
+    sum_message.varint(2, CUMULATIVE_TEMPORALITY)
+    sum_message.boolean(3, True)
+    target.message(7, sum_message)
+
+def write_updown(target: OtlpWriter, metric: MetricSnapshot, data: UpDownStorageSnapshot) -> None:
+    if metric.descriptor.kind != InstrumentKind.UpDownCounter:
+        raise TelemetryError("OTLP up/down counter data does not match the descriptor kind")
+    sum_message: OtlpWriter = target.child(7)
+    for point in data.points:
+        write_integer_point(sum_message, metric, point.total, point.attributes)
+    sum_message.varint(2, CUMULATIVE_TEMPORALITY)
+    target.message(7, sum_message)
+
+def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot) -> None:
+    if data.count < 0 or len(data.bucket_counts) != len(data.boundaries) + 1 or not is_finite(data.sum):
+        raise TelemetryError("invalid OTLP histogram count, buckets or sum")
+    if data.has_min_max and (data.count == 0 or not is_finite(data.minimum) or not is_finite(data.maximum) or data.minimum > data.maximum):
+        raise TelemetryError("invalid OTLP histogram range")
+    if data.count == 0 and data.sum != 0.0:
+        raise TelemetryError("empty OTLP histogram must have a zero sum")
+    if data.count > 0:
+        target.fixed64(4, data.count)
+    if data.count == 0 or data.has_min_max and data.minimum >= 0.0:
+        if data.sum < 0.0:
+            raise TelemetryError("OTLP histogram sum disagrees with a nonnegative minimum")
+        target.double(5, data.sum)
+
+    # Protobuf accepts unpacked fixed-width repeated fields. The pinned Writer
+    # provides packed varints and scalar fixed-width field methods.
+    remaining: int = data.count
+    for bucket_count in data.bucket_counts:
+        if bucket_count < 0 or bucket_count > remaining:
+            raise TelemetryError("OTLP histogram bucket counts do not add up to count")
+        remaining -= bucket_count
+        target.fixed64(6, bucket_count)
+    if remaining != 0:
+        raise TelemetryError("OTLP histogram bucket counts do not add up to count")
+    previous: float = 0.0
+    has_previous: bool = False
+    for boundary in data.boundaries:
+        if not is_finite(boundary) or has_previous and boundary <= previous:
+            raise TelemetryError("OTLP histogram boundaries must be finite and increasing")
+        target.double(7, boundary)
+        previous = boundary
+        has_previous = True
+
+def write_histogram(target: OtlpWriter, metric: MetricSnapshot, data: HistogramStorageSnapshot) -> None:
+    if metric.descriptor.kind != InstrumentKind.Histogram:
+        raise TelemetryError("OTLP histogram data does not match the descriptor kind")
+    histogram: OtlpWriter = target.child(9)
+    for item in data.points:
+        point: OtlpWriter = histogram.child(1)
+        write_point_time(point, metric)
+        counts: HistogramSnapshot = item.data
+        write_histogram_point(point, counts)
+        write_attributes(point, 9, None, item.attributes)
+        if counts.has_min_max:
+            point.double(11, counts.minimum)
+            point.double(12, counts.maximum)
+        histogram.message(1, point)
+    histogram.varint(2, CUMULATIVE_TEMPORALITY)
+    target.message(9, histogram)
+
+def write_metric(target: OtlpWriter, metric: MetricSnapshot) -> None:
+    if metric.start_time_ns < 0 or metric.time_ns <= 0 or metric.time_ns < metric.start_time_ns:
+        raise TelemetryError("invalid OTLP metric timestamps")
+    validate_instrument_unit(metric.descriptor.unit)
+    target.text(1, metric.descriptor.name)
+    target.optional_text(2, metric.descriptor.description)
+    target.optional_text(3, metric.descriptor.unit)
+    match metric.data:
+        case MetricData.Counter(counter):
+            write_counter(target, metric, counter)
+        case MetricData.UpDownCounter(updown):
+            write_updown(target, metric, updown)
+        case MetricData.Histogram(histogram):
+            write_histogram(target, metric, histogram)
+
+def encode_metrics_request(collection: MetricCollection, resource: Resource, max_payload_bytes: int) -> str:
+    request: OtlpWriter = request_writer(max_payload_bytes)
+    has_data: bool = False
+    for metric in collection.metrics:
+        if has_points(metric.data):
+            has_data = True
+            break
+    if not has_data:
+        return ""
+
+    resource_metrics: OtlpWriter = request.child(1)
+    encoded_resource: OtlpWriter = resource_metrics.child(1)
+    write_resource(encoded_resource, resource)
+    resource_metrics.message(1, encoded_resource)
+
+    active_scope: OtlpWriter = resource_metrics.child(2)
+    active_identity: str = ""
+    active_schema_url: str | None = None
+    names_by_scope: dict[str, dict[str, bool]] = {}
+    for item in collection.metrics:
+        if not has_points(item.data):
+            continue
+        scope: OtlpWriter = OtlpWriter(max_payload_bytes)
+        write_scope(scope, item.scope.name, item.scope.version, item.scope.attributes)
+        identity: OtlpWriter = OtlpWriter(max_payload_bytes)
+        identity.message(1, scope)
+        identity.optional_text(3, item.scope.schema_url)
+        scope_key: str = identity.wire.to_str()
+        if scope_key not in names_by_scope:
+            names_by_scope[scope_key] = {}
+        names: dict[str, bool] = names_by_scope[scope_key]
+        validate_instrument_name(item.descriptor.name)
+        normalized_name: str = item.descriptor.name.lower()
+        if normalized_name in names:
+            raise TelemetryError("conflicting OTLP metric names in the same scope")
+        if scope_key != active_identity:
+            if active_identity != "":
+                active_scope.optional_text(3, active_schema_url)
+                resource_metrics.message(2, active_scope)
+                active_scope = resource_metrics.child(2)
+            active_scope.message(1, scope)
+            active_identity = scope_key
+            active_schema_url = item.scope.schema_url
+        encoded: OtlpWriter = active_scope.child(2)
+        write_metric(encoded, item)
+        active_scope.message(2, encoded)
+        names[normalized_name] = True
+    active_scope.optional_text(3, active_schema_url)
+    resource_metrics.message(2, active_scope)
+    request.message(1, resource_metrics)
+    return request.wire.to_str()

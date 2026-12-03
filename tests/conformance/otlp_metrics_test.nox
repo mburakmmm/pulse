@@ -1,0 +1,113 @@
+import nox.bytes
+import nox.fs
+import nox.os
+import nox.strings
+import nox.test
+from nox.os import OsError
+from api.metrics import Counter
+from core.attributes import AttributeEntry, AttributeSet, AttributeValue, snapshot_attributes
+from core.clock import TestClock
+from core.errors import TelemetryError
+from core.limits import AttributeLimits, default_attribute_limits, default_metric_limits, default_record_limits
+from core.resource import Resource, resource_from_layers
+from metrics.cardinality import overflow_attribute_set
+from metrics.counter_storage import CounterPointSnapshot, CounterStorageSnapshot
+from metrics.histogram import ExplicitHistogramAggregation, HistogramSnapshot
+from metrics.histogram_storage import HistogramPointSnapshot, HistogramStorageSnapshot
+from metrics.instruments import InstrumentKind
+from metrics.model import MetricCollection, MetricData, MetricDescriptorSnapshot, MetricScopeSnapshot, MetricSnapshot
+from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader
+from metrics.updown_storage import UpDownPointSnapshot, UpDownStorageSnapshot
+from otlp.mapping_metrics import encode_metrics_request
+
+START: int = 1700000000000000001
+END: int = 1700000000000000021
+BUDGET: int = 65536
+
+def assert_rejected(metrics: list[MetricSnapshot], resource: Resource, max_bytes: int) -> None:
+    rejected: bool = False
+    try:
+        encode_metrics_request(MetricCollection(START, END, metrics), resource, max_bytes)
+    except TelemetryError:
+        rejected = True
+    nox.test.assert_true(rejected, "invalid metric request is rejected")
+
+limits: AttributeLimits = default_attribute_limits()
+resource: Resource = resource_from_layers({}, {}, {"service.name": AttributeValue.Text("pulse-fixture")}, limits)
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(limits, default_metric_limits(), default_record_limits())
+meter: RecordingMeter = provider.get_recording_meter("pulse.reader", None, None)
+recorded_counter: Counter = meter.create_counter("reader.counter", "1", "")
+recorded_counter.add(9007199254740993, {})
+reader: CumulativeMetricReader = CumulativeMetricReader(TestClock(START, 1))
+recorded_collection: MetricCollection = reader.collect(provider)
+nox.test.assert_true(nox.strings.byte_len(encode_metrics_request(recorded_collection, resource, BUDGET)) > 0, "cumulative reader snapshots encode directly")
+
+empty: AttributeSet = snapshot_attributes({}, limits, True)
+route: AttributeSet = snapshot_attributes({"route": AttributeValue.Text("/fixture")}, limits, True)
+scope: MetricScopeSnapshot = MetricScopeSnapshot("pulse.fixture", "0.7.0", None, empty)
+counter_meta: MetricDescriptorSnapshot = MetricDescriptorSnapshot("fixture.requests", InstrumentKind.Counter, "1", "")
+counter_point: CounterPointSnapshot = CounterPointSnapshot(route, 9007199254740993, False)
+counter: MetricSnapshot = MetricSnapshot(scope, counter_meta, START, END, MetricData.Counter(CounterStorageSnapshot([counter_point], 0, 0)))
+updown: MetricSnapshot = MetricSnapshot(scope, MetricDescriptorSnapshot("fixture.active", InstrumentKind.UpDownCounter, "1", ""), START, END, MetricData.UpDownCounter(UpDownStorageSnapshot([UpDownPointSnapshot(empty, -9007199254740993, False)], 0, 0)))
+
+histogram: ExplicitHistogramAggregation = ExplicitHistogramAggregation([2.0, 5.0], 10)
+histogram.record(1.0)
+histogram.record(5.5)
+histogram.record(8.0)
+positive: HistogramSnapshot = histogram.snapshot()
+histogram_meta: MetricDescriptorSnapshot = MetricDescriptorSnapshot("fixture.duration", InstrumentKind.Histogram, "ms", "")
+duration: MetricSnapshot = MetricSnapshot(scope, histogram_meta, START, END, MetricData.Histogram(HistogramStorageSnapshot([HistogramPointSnapshot(empty, positive, False)], 0, 0)))
+collection: MetricCollection = MetricCollection(START, END, [counter, updown, duration])
+payload: str = encode_metrics_request(collection, resource, BUDGET)
+length: int = nox.strings.byte_len(payload)
+nox.test.assert_true(length > 0, "metric collection produces a payload")
+nox.test.assert_eq_str(encode_metrics_request(collection, resource, length), payload, "exact wire budget is sufficient")
+assert_rejected(collection.metrics, resource, length - 1)
+assert_rejected(collection.metrics, resource, 0)
+assert_rejected(collection.metrics, resource, 67108865)
+
+unrecorded: MetricSnapshot = MetricSnapshot(scope, counter_meta, START, END, MetricData.Counter(CounterStorageSnapshot([], 0, 0)))
+nox.test.assert_eq_str(encode_metrics_request(MetricCollection(START, END, [unrecorded]), resource, 1), "", "instruments with no points produce an empty request")
+assert_rejected([counter, counter], resource, BUDGET)
+counter.time_ns = 0
+assert_rejected([counter], resource, BUDGET)
+counter.time_ns = END
+counter_point.total = -1
+assert_rejected([counter], resource, BUDGET)
+counter_point.total = 9007199254740993
+counter_meta.kind = InstrumentKind.Histogram
+assert_rejected([counter], resource, BUDGET)
+counter_meta.kind = InstrumentKind.Counter
+counter_meta.description = nox.bytes.str_from_list([255])
+assert_rejected([counter], resource, BUDGET)
+counter_meta.description = ""
+route.entries.append(AttributeEntry("authorization", AttributeValue.Text("never-export-this")))
+assert_rejected([counter], resource, BUDGET)
+positive.count += 1
+assert_rejected([duration], resource, BUDGET)
+positive.count -= 1
+positive.boundaries[1] = 2.0
+assert_rejected([duration], resource, BUDGET)
+
+signed: ExplicitHistogramAggregation = ExplicitHistogramAggregation([0.0], 10)
+signed_empty: HistogramSnapshot = signed.snapshot()
+signed.record(-1.0)
+signed.record(3.0)
+signed_points: list[HistogramPointSnapshot] = [HistogramPointSnapshot(empty, signed.snapshot(), False), HistogramPointSnapshot(snapshot_attributes({"series": AttributeValue.Text("empty")}, limits, True), signed_empty, False)]
+signed_histogram: MetricSnapshot = MetricSnapshot(scope, MetricDescriptorSnapshot("fixture.signed", InstrumentKind.Histogram, "1", ""), 0, END, MetricData.Histogram(HistogramStorageSnapshot(signed_points, 0, 0)))
+other_scope: MetricScopeSnapshot = MetricScopeSnapshot("pulse.fixture", "0.7.0", "https://example.com/schema", empty)
+overflow_point: CounterPointSnapshot = CounterPointSnapshot(overflow_attribute_set(limits), 0, True)
+other: MetricSnapshot = MetricSnapshot(other_scope, counter_meta, START, END, MetricData.Counter(CounterStorageSnapshot([overflow_point], 0, 1)))
+edge_payload: str = encode_metrics_request(MetricCollection(START, END, [unrecorded, signed_histogram, other]), resource, BUDGET)
+nox.test.assert_true(nox.strings.byte_len(edge_payload) > 0, "signed histogram and second scope produce a payload")
+assert_rejected([signed_histogram, other, signed_histogram], resource, BUDGET)
+
+output: str = ""
+try:
+    output = nox.os.getenv("PULSE_OTLP_OUTPUT")
+except OsError:
+    pass
+if output != "":
+    nox.fs.write_string(output, payload)
+    nox.fs.write_string(output + ".edge", edge_payload)

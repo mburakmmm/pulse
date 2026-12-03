@@ -15,6 +15,7 @@ for backend in llvm qbe; do
   bash scripts/run-phase2-tests.sh "$backend"
   bash scripts/run-phase3-tests.sh "$backend"
   "${NOXC:-noxc}" test --backend "$backend" tests/conformance/otlp_trace_test.nox
+  "${NOXC:-noxc}" test --backend "$backend" tests/conformance/otlp_metrics_test.nox
   NOX_POOL_WORKERS=4 "${NOXC:-noxc}" test --backend "$backend" tests/concurrency/trace_context_isolation_test.nox
   NOX_POOL_WORKERS=4 "${NOXC:-noxc}" test --backend "$backend" tests/concurrency/span_worker_test.nox
   bash scripts/run-trace-propagation-integration.sh "$backend"

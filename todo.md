@@ -414,20 +414,20 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 - [x] Trace/span/parent ID’leri protobuf’da ham bayt olarak yazılıyor.
 - [x] ResourceSpans/ScopeSpans/Span eşlemesi.
 - [x] Span events, links, status, flags, dropped counts ve timestamps.
-- [ ] ResourceMetrics/ScopeMetrics/Metric/data-point mapping.
-- [ ] Counter, UpDownCounter, Histogram ve cumulative temporality.
+- [x] ResourceMetrics/ScopeMetrics/Metric/data-point eşlemesi ve scope schema URL aktarımı.
+- [x] Counter, UpDownCounter, Histogram ve cumulative temporality.
 - [x] Trace encoder mevcut `Clock.wall_time_ns()` değerini tam tamsayı olarak taşıyor. Zaman çözünürlüğü kaynak saate bağlı.
 - [ ] Unsupported signal/encoding config-time rejection.
 - [x] `protoc 36.2` ile üretilen trace ve metrics golden fixture’ları bağımsız CI kapısına bağlandı.
 - [x] Pulse trace çıktısı QBE ve LLVM’de bağımsız protobuf decoder ve golden byte karşılaştırmasından geçiyor. [CI #43 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47137302423/job/144363141160)
 - [x] Trace testleri geçersiz UTF-8, geçersiz ID, ters timestamp ve yük boyutu sınırını kapsıyor.
-- [ ] Pulse metrics çıktısı için bağımsız decoder, malformed/oversized payload ve tam sayı testleri.
+- [x] Pulse metrics çıktısı için bağımsız decoder, malformed/oversized payload ve tam sayı testleri.
 - [ ] JSON mapping uygulanmayacaksa açıkça `unsupported`; protobuf iddiasından bağımsız.
 
 Çıkış kapısı:
 
-- [ ] Bağımsız decoder bütün trace ve metric golden bytes'ı doğru okuyor.
-- [ ] 64-bit integer, timestamp ve ID kaybı yok.
+- [x] Bağımsız decoder Pulse trace ve metrik çıktılarını golden fixture’larla eşleştiriyor.
+- [x] Trace ve metrik fixture’ları 64 bit tamsayı, timestamp ve ham ID değerlerinin korunduğunu doğruluyor.
 - [x] Fixture’lar pinned şemadan temiz checkout’ta yeniden üretilip okunuyor. [CI #41 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47132250232/job/144344897661)
 
 ### `v0.8.0` — Faz 8: OTLP/HTTP exporters

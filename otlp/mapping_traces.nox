@@ -2,7 +2,7 @@ from api.context import SpanContext, TraceFlags
 from api.tracing import SpanEvent, SpanKind, SpanLink, SpanSnapshot, SpanStatus
 from core.errors import TelemetryError
 from core.ids import SpanId, is_lower_hex, raw_bytes_from_lower_hex
-from otlp.protobuf import OtlpWriter, write_attributes, write_resource, write_scope
+from otlp.protobuf import OtlpWriter, request_writer, write_attributes, write_resource, write_scope
 from tracing.tracestate import normalize_tracestate
 
 def write_id(target: OtlpWriter, field: int, value: str, size: int) -> None:
@@ -98,9 +98,7 @@ def write_span(target: OtlpWriter, span: SpanSnapshot) -> None:
         target.fixed32(16, flags)
 
 def encode_trace_request(spans: list[SpanSnapshot], max_payload_bytes: int) -> str:
-    if max_payload_bytes <= 0 or max_payload_bytes > 67108864:
-        raise TelemetryError("OTLP max_payload_bytes must be within 1..67108864")
-    request: OtlpWriter = OtlpWriter(max_payload_bytes)
+    request: OtlpWriter = request_writer(max_payload_bytes)
     for span in spans:
         if not span.exportable:
             continue
@@ -110,7 +108,7 @@ def encode_trace_request(spans: list[SpanSnapshot], max_payload_bytes: int) -> s
         resource_spans.message(1, resource)
         scope_spans: OtlpWriter = resource_spans.child(2)
         scope: OtlpWriter = scope_spans.child(1)
-        write_scope(scope, span.scope)
+        write_scope(scope, span.scope.name, span.scope.version, span.scope.attributes)
         scope_spans.message(1, scope)
         span_message: OtlpWriter = scope_spans.child(2)
         write_span(span_message, span)

@@ -35,18 +35,32 @@ verify_fixture trace traces Trace
 verify_fixture metrics metrics Metrics
 printf 'pulse OTLP fixtures: protoc=36.2 traces=pass metrics=pass truncated=reject\n'
 
-trace_schema="fixtures/otlp/schema"
+schema="fixtures/otlp/schema"
 trace_source="opentelemetry/proto/collector/trace/v1/trace_service.proto"
 trace_request="opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest"
 trace_expected="fixtures/otlp/pulse-traces.textproto"
-"$protoc_bin" --proto_path="$trace_schema" --encode="$trace_request" "$trace_source" <"$trace_expected" >"$stage/expected-traces.pb"
+"$protoc_bin" --proto_path="$schema" --encode="$trace_request" "$trace_source" <"$trace_expected" >"$stage/expected-traces.pb"
 
 for backend in llvm qbe; do
   "$nox_bin" build --backend "$backend" -o "$stage/trace-$backend" tests/conformance/otlp_trace_test.nox
   PULSE_OTLP_OUTPUT="$stage/$backend-traces.pb" "$stage/trace-$backend"
-  "$protoc_bin" --proto_path="$trace_schema" --decode="$trace_request" "$trace_source" <"$stage/$backend-traces.pb" >"$stage/$backend-traces.textproto"
+  "$protoc_bin" --proto_path="$schema" --decode="$trace_request" "$trace_source" <"$stage/$backend-traces.pb" >"$stage/$backend-traces.textproto"
   diff -u "$trace_expected" "$stage/$backend-traces.textproto"
   cmp "$stage/expected-traces.pb" "$stage/$backend-traces.pb"
 done
 
 printf 'pulse OTLP trace encoder: LLVM=pass QBE=pass independent-decode=pass exact-bytes=pass\n'
+
+metrics_source="opentelemetry/proto/collector/metrics/v1/metrics_service.proto"
+metrics_request="opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest"
+for backend in llvm qbe; do
+  "$nox_bin" build --backend "$backend" -o "$stage/metrics-$backend" tests/conformance/otlp_metrics_test.nox
+  PULSE_OTLP_OUTPUT="$stage/$backend-metrics.pb" "$stage/metrics-$backend"
+  "$protoc_bin" --proto_path="$schema" --decode="$metrics_request" "$metrics_source" <"$stage/$backend-metrics.pb" >"$stage/$backend-metrics.textproto"
+  diff -u fixtures/otlp/metrics.textproto "$stage/$backend-metrics.textproto"
+  "$protoc_bin" --proto_path="$schema" --decode="$metrics_request" "$metrics_source" <"$stage/$backend-metrics.pb.edge" >"$stage/$backend-edge.textproto"
+  diff -u fixtures/otlp/pulse-metrics-edge.textproto "$stage/$backend-edge.textproto"
+done
+cmp "$stage/llvm-metrics.pb" "$stage/qbe-metrics.pb"
+cmp "$stage/llvm-metrics.pb.edge" "$stage/qbe-metrics.pb.edge"
+printf 'pulse OTLP metrics encoder: LLVM=pass QBE=pass independent-decode=pass backend-bytes=match\n'
