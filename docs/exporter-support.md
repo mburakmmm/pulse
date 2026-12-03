@@ -26,6 +26,9 @@ current bounds and explicit limitations are documented in `docs/prometheus.md`.
 The HTTP adapter returns a response but never starts or configures a process-global
 listener. Applications own bind exposure and server lifecycle.
 
+OTLP JSON encoding is unsupported. The trace and cumulative metrics encoders
+produce protobuf request bodies.
+
 ## Trace exporter contract
 
 `SpanExporter.export_span(snapshot)` submits an ended snapshot synchronously.

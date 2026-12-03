@@ -421,8 +421,8 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 - [x] `protoc 36.2` ile üretilen trace ve metrics golden fixture’ları bağımsız CI kapısına bağlandı.
 - [x] Pulse trace çıktısı QBE ve LLVM’de bağımsız protobuf decoder ve golden byte karşılaştırmasından geçiyor. [CI #43 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47137302423/job/144363141160)
 - [x] Trace testleri geçersiz UTF-8, geçersiz ID, ters timestamp ve yük boyutu sınırını kapsıyor.
-- [x] Pulse metrics çıktısı için bağımsız decoder, malformed/oversized payload ve tam sayı testleri.
-- [ ] JSON mapping uygulanmayacaksa açıkça `unsupported`; protobuf iddiasından bağımsız.
+- [x] Pulse metrics çıktısı için bağımsız decoder, malformed/oversized payload ve tam sayı testleri. [CI #45 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47162520420/job/144453635460)
+- [x] OTLP JSON kodlaması `unsupported` olarak belgelendi. [Exporter desteği](docs/exporter-support.md)
 
 Çıkış kapısı:
 

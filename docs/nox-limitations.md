@@ -174,7 +174,9 @@ design boundaries.
 
 ### NOX-CAP-PROTOBUF-002 — No packed fixed-width Writer helpers
 
-- Status: `DESIGN-LIMIT` in Pulse's NOX `2.2.126` pin.
+- Status: `DESIGN-LIMIT` in Pulse's NOX `2.2.126` pin. The same checker
+  errors and method inventory were reproduced on the locally installed
+  NOX `2.2.167` (macOS ARM64, commit `e2f43124670de9b9031c29b442d2fc0f446d57f9`).
 - Evidence: The installed public `nox/protobuf.nox` exposes `packed_varints`
   and scalar `fixed64` and `double` methods. `noxc check` reports
   `UndefinedMethod` for both packed fixed-width calls in this probe:

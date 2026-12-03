@@ -535,6 +535,12 @@ boundaries use the protobuf unpacked representation as documented in
 [the NOX limitation register](nox-limitations.md#nox-cap-protobuf-002--no-packed-fixed-width-writer-helpers).
 Both backends emit identical bytes, and `protoc 36.2` decodes them to the
 independent metrics fixtures.
+[CI #45's Linux x64 OTLP job](https://github.com/mburakmmm/pulse/actions/runs/47162520420/job/144453635460)
+verified the reference and edge fixtures with LLVM and QBE.
+[CI #45](https://github.com/mburakmmm/pulse/actions/runs/47162520420)
+passed all ten jobs for `4ffe1b34e3ab5b0ab68815869c76b79800518f0e`,
+including the QBE and LLVM core suites on Linux x64, Linux ARM64,
+macOS ARM64 and Windows x64.
 
 ## Remaining audit work
 
