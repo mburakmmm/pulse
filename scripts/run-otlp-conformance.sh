@@ -42,7 +42,8 @@ trace_expected="fixtures/otlp/pulse-traces.textproto"
 "$protoc_bin" --proto_path="$trace_schema" --encode="$trace_request" "$trace_source" <"$trace_expected" >"$stage/expected-traces.pb"
 
 for backend in llvm qbe; do
-  PULSE_OTLP_OUTPUT="$stage/$backend-traces.pb" "$nox_bin" test --backend "$backend" tests/conformance/otlp_trace_test.nox
+  "$nox_bin" build --backend "$backend" -o "$stage/trace-$backend" tests/conformance/otlp_trace_test.nox
+  PULSE_OTLP_OUTPUT="$stage/$backend-traces.pb" "$stage/trace-$backend"
   "$protoc_bin" --proto_path="$trace_schema" --decode="$trace_request" "$trace_source" <"$stage/$backend-traces.pb" >"$stage/$backend-traces.textproto"
   diff -u "$trace_expected" "$stage/$backend-traces.textproto"
   cmp "$stage/expected-traces.pb" "$stage/$backend-traces.pb"

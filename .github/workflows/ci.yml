@@ -285,11 +285,11 @@ jobs:
             shasum -a 256 -c "${nox_stage}.tar.gz.sha256"
             tar xzf "${nox_stage}.tar.gz"
           )
-          nox_bin="$stage/$nox_stage/bin/noxc"
           export NOX_RESOURCE_DIR="$stage/$nox_stage"
-          test "$("$nox_bin" --version 2>&1)" = "noxc ${NOX_VERSION#v}"
-          "$nox_bin" version --build-info | grep -Fx "commit: ${NOX_COMMIT}"
-          PROTOC="$stage/bin/protoc" NOXC="$nox_bin" bash scripts/run-otlp-conformance.sh
+          export PATH="$NOX_RESOURCE_DIR/bin:$PATH"
+          test "$(noxc --version 2>&1)" = "noxc ${NOX_VERSION#v}"
+          noxc version --build-info | grep -Fx "commit: ${NOX_COMMIT}"
+          PROTOC="$stage/bin/protoc" bash scripts/run-otlp-conformance.sh
 
   ci-success:
     name: CI success
