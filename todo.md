@@ -407,19 +407,21 @@ Amaç: Resmî schema'ya göre gerçek OTLP protobuf bytes üretmek.
 Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 
 - [x] OTLP v1.11.1 trace ve metrics şemaları, bağımlılıkları ve SHA-256 manifesti eklendi.
-- [ ] Protobuf yaklaşımını capability audit'e göre uygula; custom lookalike schema yok.
-- [ ] Wire types, field numbers, nested messages ve enums.
-- [ ] `AnyValue` integer fidelity, arrays ve bytes.
-- [ ] Trace/span ID raw bytes; text encoding yalnız boundary'de.
-- [ ] ResourceSpans/ScopeSpans/Span mapping.
-- [ ] Span events, links, status, flags, dropped counts ve timestamps.
+- [x] Ortak bounded protobuf yazıcı ve trace eşlemesi sabitlenmiş `nox.protobuf.Writer` ile çalışıyor.
+- [x] Trace wire types, alan numaraları, nested messages ve enum değerleri bağımsız `protoc` ile doğrulandı.
+- [x] Pulse attribute modeli için `AnyValue` scalar ve array eşlemesi, tam signed int64 dahil.
+- [ ] Pulse attribute modeli için `AnyValue.bytes_value` desteğini değerlendir ve doğrula.
+- [x] Trace/span/parent ID’leri protobuf’da ham bayt olarak yazılıyor.
+- [x] ResourceSpans/ScopeSpans/Span eşlemesi.
+- [x] Span events, links, status, flags, dropped counts ve timestamps.
 - [ ] ResourceMetrics/ScopeMetrics/Metric/data-point mapping.
 - [ ] Counter, UpDownCounter, Histogram ve cumulative temporality.
-- [ ] Millisecond clock değerlerini ns'e çevirirken precision-limit belgesi.
+- [x] Trace encoder mevcut `Clock.wall_time_ns()` değerini tam tamsayı olarak taşıyor. Zaman çözünürlüğü kaynak saate bağlı.
 - [ ] Unsupported signal/encoding config-time rejection.
 - [x] `protoc 36.2` ile üretilen trace ve metrics golden fixture’ları bağımsız CI kapısına bağlandı.
-- [ ] Bağımsız protobuf decoder ile wire conformance.
-- [ ] Malformed/oversized payload ve integer/ID precision testleri.
+- [x] Pulse trace çıktısı QBE ve LLVM’de bağımsız protobuf decoder ve golden byte karşılaştırmasından geçiyor.
+- [x] Trace testleri geçersiz UTF-8, geçersiz ID, ters timestamp ve yük boyutu sınırını kapsıyor.
+- [ ] Pulse metrics çıktısı için bağımsız decoder, malformed/oversized payload ve tam sayı testleri.
 - [ ] JSON mapping uygulanmayacaksa açıkça `unsupported`; protobuf iddiasından bağımsız.
 
 Çıkış kapısı:

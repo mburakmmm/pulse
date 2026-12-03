@@ -1,0 +1,121 @@
+from api.context import SpanContext, TraceFlags
+from api.tracing import SpanEvent, SpanKind, SpanLink, SpanSnapshot, SpanStatus
+from core.errors import TelemetryError
+from core.ids import SpanId, is_lower_hex, raw_bytes_from_lower_hex
+from otlp.protobuf import OtlpWriter, write_attributes, write_resource, write_scope
+from tracing.tracestate import normalize_tracestate
+
+def write_id(target: OtlpWriter, field: int, value: str, size: int) -> None:
+    if not is_lower_hex(value, size):
+        raise TelemetryError("invalid OTLP trace or span identifier")
+    target.binary(field, raw_bytes_from_lower_hex(value))
+
+def write_context(target: OtlpWriter, context: SpanContext) -> None:
+    write_id(target, 1, context.trace_id.value, 16)
+    write_id(target, 2, context.span_id.value, 8)
+    if context.tracestate != "":
+        state: str | None = normalize_tracestate(context.tracestate)
+        if state is None:
+            raise TelemetryError("invalid OTLP tracestate")
+        target.text(3, state)
+
+def context_flags(trace_flags: TraceFlags, remote: bool | None) -> int:
+    flags: int = 0
+    if trace_flags == TraceFlags.Sampled:
+        flags = 1
+    if remote is not None:
+        flags += 256
+        if remote:
+            flags += 512
+    return flags
+
+def span_kind(kind: SpanKind) -> int:
+    match kind:
+        case SpanKind.Internal:
+            return 1
+        case SpanKind.Server:
+            return 2
+        case SpanKind.Client:
+            return 3
+        case SpanKind.Producer:
+            return 4
+        case SpanKind.Consumer:
+            return 5
+
+def write_event(target: OtlpWriter, event: SpanEvent) -> None:
+    if event.time_ns < 0 or event.name == "":
+        raise TelemetryError("invalid OTLP span event")
+    if event.time_ns > 0:
+        target.fixed64(1, event.time_ns)
+    target.text(2, event.name)
+    write_attributes(target, 3, 4, event.attributes)
+
+def write_link(target: OtlpWriter, link: SpanLink) -> None:
+    write_context(target, link.context)
+    write_attributes(target, 4, 5, link.attributes)
+    target.fixed32(6, context_flags(link.context.trace_flags, link.context.remote))
+
+def write_status(target: OtlpWriter, span: SpanSnapshot) -> None:
+    if span.status == SpanStatus.Unset:
+        return
+    status: OtlpWriter = target.child(15)
+    if span.status == SpanStatus.Error:
+        status.optional_text(2, span.status_description)
+        status.varint(3, 2)
+    else:
+        status.varint(3, 1)
+    target.message(15, status)
+
+def write_span(target: OtlpWriter, span: SpanSnapshot) -> None:
+    if span.name == "" or span.start_time_ns < 0 or span.end_time_ns < span.start_time_ns:
+        raise TelemetryError("invalid OTLP span name or timestamps")
+    write_context(target, span.context)
+    parent_id: SpanId | None = span.parent_span_id
+    parent_remote: bool | None = None
+    if parent_id is not None:
+        write_id(target, 4, parent_id.value, 8)
+        parent_remote = span.parent_remote
+    target.text(5, span.name)
+    target.varint(6, span_kind(span.kind))
+    if span.start_time_ns > 0:
+        target.fixed64(7, span.start_time_ns)
+    if span.end_time_ns > 0:
+        target.fixed64(8, span.end_time_ns)
+    write_attributes(target, 9, 10, span.attributes)
+    for event in span.events:
+        event_message: OtlpWriter = target.child(11)
+        write_event(event_message, event)
+        target.message(11, event_message)
+    target.dropped(12, span.dropped_events)
+    for link in span.links:
+        link_message: OtlpWriter = target.child(13)
+        write_link(link_message, link)
+        target.message(13, link_message)
+    target.dropped(14, span.dropped_links)
+    write_status(target, span)
+    flags: int = context_flags(span.context.trace_flags, parent_remote)
+    if flags > 0:
+        target.fixed32(16, flags)
+
+def encode_trace_request(spans: list[SpanSnapshot], max_payload_bytes: int) -> str:
+    if max_payload_bytes <= 0 or max_payload_bytes > 67108864:
+        raise TelemetryError("OTLP max_payload_bytes must be within 1..67108864")
+    request: OtlpWriter = OtlpWriter(max_payload_bytes)
+    for span in spans:
+        if not span.exportable:
+            continue
+        resource_spans: OtlpWriter = request.child(1)
+        resource: OtlpWriter = resource_spans.child(1)
+        write_resource(resource, span.resource)
+        resource_spans.message(1, resource)
+        scope_spans: OtlpWriter = resource_spans.child(2)
+        scope: OtlpWriter = scope_spans.child(1)
+        write_scope(scope, span.scope)
+        scope_spans.message(1, scope)
+        span_message: OtlpWriter = scope_spans.child(2)
+        write_span(span_message, span)
+        scope_spans.message(2, span_message)
+        scope_spans.optional_text(3, span.scope.schema_url)
+        resource_spans.message(2, scope_spans)
+        request.message(1, resource_spans)
+    return request.wire.to_str()

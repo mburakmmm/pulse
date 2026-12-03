@@ -1,0 +1,148 @@
+import nox.bytes
+import nox.protobuf
+import nox.strings
+from nox.protobuf import Writer
+from core.attributes import AttributeSet, AttributeValue, is_finite, is_sensitive_key
+from core.errors import TelemetryError
+from core.resource import Resource
+from core.scope import InstrumentationScope
+
+def varint_size(value: int) -> int:
+    if value < 0:
+        return 10
+    size: int = 1
+    while value >= 128:
+        size += 1
+        value = value >> 7
+    return size
+
+class OtlpWriter:
+    wire: Writer
+    max_bytes: int
+
+    def __init__(self, max_bytes: int) -> None:
+        self.wire = nox.protobuf.writer()
+        self.max_bytes = max_bytes
+
+    def reserve(self, field: int, size: int) -> None:
+        if size > self.max_bytes - self.wire.size() - varint_size(field << 3):
+            raise TelemetryError("OTLP payload exceeds max_payload_bytes")
+
+    def varint(self, field: int, value: int) -> None:
+        self.reserve(field, varint_size(value))
+        self.wire.varint(field, value)
+
+    def dropped(self, field: int, value: int) -> None:
+        if value > 0:
+            self.varint(field, min(value, 4294967295))
+
+    def boolean(self, field: int, value: bool) -> None:
+        self.reserve(field, 1)
+        self.wire.boolean(field, value)
+
+    def fixed64(self, field: int, value: int) -> None:
+        self.reserve(field, 8)
+        self.wire.fixed64(field, value)
+
+    def fixed32(self, field: int, value: int) -> None:
+        self.reserve(field, 4)
+        self.wire.fixed32(field, value)
+
+    def double(self, field: int, value: float) -> None:
+        if not is_finite(value):
+            raise TelemetryError("OTLP attribute must be finite")
+        self.reserve(field, 8)
+        self.wire.double(field, value)
+
+    def text(self, field: int, value: str) -> None:
+        size: int = nox.strings.byte_len(value)
+        self.reserve(field, varint_size(size) + size)
+        try:
+            value.encode().decode()
+        except ValueError:
+            raise TelemetryError("OTLP text must be valid UTF-8")
+        self.wire.string(field, value)
+
+    def optional_text(self, field: int, value: str | None) -> None:
+        if value is not None and value != "":
+            self.text(field, value)
+
+    def binary(self, field: int, value: str) -> None:
+        size: int = nox.strings.byte_len(value)
+        self.reserve(field, varint_size(size) + size)
+        self.wire.bytes_field(field, nox.bytes.list_from_str(value))
+
+    def child(self, field: int) -> OtlpWriter:
+        # Reserve room for the tag and at least one byte of length prefix.
+        available: int = self.max_bytes - self.wire.size() - varint_size(field << 3) - 1
+        if available < 0:
+            raise TelemetryError("OTLP payload exceeds max_payload_bytes")
+        return OtlpWriter(available)
+
+    def message(self, field: int, child: OtlpWriter) -> None:
+        size: int = child.wire.size()
+        self.reserve(field, varint_size(size) + size)
+        self.wire.message(field, child.wire)
+
+def write_any_value(target: OtlpWriter, value: AttributeValue) -> None:
+    match value:
+        case AttributeValue.Boolean(flag):
+            target.boolean(2, flag)
+        case AttributeValue.Integer(number):
+            target.varint(3, number)
+        case AttributeValue.Float(real):
+            target.double(4, real)
+        case AttributeValue.Text(text):
+            target.text(1, text)
+        case AttributeValue.BooleanArray(flags):
+            array_flags: OtlpWriter = target.child(5)
+            for flag_item in flags:
+                element_flag: OtlpWriter = array_flags.child(1)
+                element_flag.boolean(2, flag_item)
+                array_flags.message(1, element_flag)
+            target.message(5, array_flags)
+        case AttributeValue.IntegerArray(numbers):
+            array_numbers: OtlpWriter = target.child(5)
+            for number_item in numbers:
+                element_number: OtlpWriter = array_numbers.child(1)
+                element_number.varint(3, number_item)
+                array_numbers.message(1, element_number)
+            target.message(5, array_numbers)
+        case AttributeValue.FloatArray(reals):
+            array_reals: OtlpWriter = target.child(5)
+            for real_item in reals:
+                element_real: OtlpWriter = array_reals.child(1)
+                element_real.double(4, real_item)
+                array_reals.message(1, element_real)
+            target.message(5, array_reals)
+        case AttributeValue.TextArray(texts):
+            array_texts: OtlpWriter = target.child(5)
+            for text_item in texts:
+                element_text: OtlpWriter = array_texts.child(1)
+                element_text.text(1, text_item)
+                array_texts.message(1, element_text)
+            target.message(5, array_texts)
+
+def write_attributes(target: OtlpWriter, field: int, dropped_field: int, attributes: AttributeSet) -> None:
+    dropped: int = min(max(0, attributes.dropped_count), 4294967295)
+    seen: dict[str, bool] = {}
+    for entry in attributes.entries:
+        if entry.key == "" or is_sensitive_key(entry.key) or entry.key in seen:
+            dropped = min(dropped + 1, 4294967295)
+            continue
+        key_value: OtlpWriter = target.child(field)
+        key_value.text(1, entry.key)
+        value: OtlpWriter = key_value.child(2)
+        write_any_value(value, entry.value)
+        key_value.message(2, value)
+        target.message(field, key_value)
+        seen[entry.key] = True
+    target.dropped(dropped_field, dropped)
+
+def write_resource(target: OtlpWriter, resource: Resource) -> None:
+    write_attributes(target, 1, 2, resource.attributes)
+
+def write_scope(target: OtlpWriter, scope: InstrumentationScope) -> None:
+    target.optional_text(1, scope.name)
+    target.optional_text(2, scope.version)
+    write_attributes(target, 3, 4, scope.attributes)

@@ -49,5 +49,5 @@ This table will expand with each phase. No feature is advertised merely because 
 | Tracing | Lifecycle, bounded copies, and head sampling with independent ratio vectors and parent decisions | Exact diagnostic JSON assertion | Pending | Single-owner with task cancellation cleanup | OTLP deferred |
 | W3C propagation | Not implemented | Not implemented | Not implemented | Not implemented | Not implemented |
 | Prometheus | Pure renderer/handler + allowlisted `target_info` pass | Text 0.0.4 pass | Malformed/bound/sensitive-resource/HTTP checks pass | Shared recording and snapshot rendering gate | promtool 3.16.0 golden + real HTTP body pass; listener exposure application-owned |
-| OTLP protobuf/HTTP | Not implemented | Official schema, checksum and independent fixture gate | Not implemented | Not implemented | Collector validation pending |
+| OTLP protobuf | Trace encoder with byte-budget and malformed-input tests | Pulse trace requests match independent protoc bytes on LLVM and QBE | HTTP transport and metrics encoder pending | Trace encoder tests in cross-platform core CI | Collector validation pending |
 

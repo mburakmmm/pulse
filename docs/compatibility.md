@@ -497,10 +497,26 @@ also passed on QBE and LLVM with NOX 2.2.126.
 passed the independent OTLP fixture job and the Linux x64, Linux ARM64
 and Windows x64 core jobs for `a7e74cbd5c7610556f0d375e0c2814d422906d1c`.
 
+### Pulse trace request encoding
+
+On NOX 2.2.126 for macOS ARM64, QBE and LLVM produced identical binary
+requests. The independent `protoc 36.2` gate decoded both and matched
+the bytes generated from a separate text fixture. It covers signed
+int64 values, raw IDs, high-byte and NUL preservation, and exact
+fixed-width timestamps. The clock supplies integer nanoseconds and
+the encoder preserves those values at the clock's original resolution.
+
+The encoder consumes recorded snapshots. It emits one resource and
+scope envelope per exportable span in input order, preserving each
+span's metadata. The configured byte limit includes every envelope
+and the length prefixes. Standalone binary attributes are pending in
+the Pulse attribute model. Metrics encoding and HTTP transport are
+pending.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
-- Decode Pulse-produced trace and metrics payloads against the vendored OTLP schema.
+- Decode Pulse-produced metrics payloads against the vendored OTLP schema.
 - Real OpenTelemetry Collector integration.
 - Optional gRPC and UDP integration only if Pulse elects to support those exporters.
 

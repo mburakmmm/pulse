@@ -1,0 +1,105 @@
+resource_spans {
+  resource {
+    attributes {
+      key: "service.name"
+      value {
+        string_value: "pulse-fixture"
+      }
+    }
+  }
+  scope_spans {
+    scope {
+      name: "pulse.fixture"
+      version: "0.7.0"
+    }
+    spans {
+      trace_id: "\000\377\020\021\022\023\024\025\026\027\030\031\032\033\034\035"
+      span_id: "\000\200\001\002\003\004\005\006"
+      trace_state: "fixture=opaque"
+      parent_span_id: "\010\000\t\n\013\014\r\377"
+      name: "GET /fixture"
+      kind: SPAN_KIND_SERVER
+      start_time_unix_nano: 1700000000000000001
+      end_time_unix_nano: 1700000000000000021
+      attributes {
+        key: "fixture.empty"
+        value {
+          array_value {
+          }
+        }
+      }
+      attributes {
+        key: "fixture.flags"
+        value {
+          array_value {
+            values {
+              bool_value: false
+            }
+          }
+        }
+      }
+      attributes {
+        key: "fixture.integer"
+        value {
+          int_value: 9007199254740993
+        }
+      }
+      attributes {
+        key: "fixture.reals"
+        value {
+          array_value {
+            values {
+              double_value: 1.25
+            }
+          }
+        }
+      }
+      attributes {
+        key: "fixture.texts"
+        value {
+          array_value {
+            values {
+              string_value: ""
+            }
+            values {
+              string_value: "T\303\274rk\303\247e"
+            }
+          }
+        }
+      }
+      attributes {
+        key: "fixture.values"
+        value {
+          array_value {
+            values {
+              int_value: -9223372036854775808
+            }
+            values {
+              int_value: -9007199254740993
+            }
+            values {
+              int_value: 9007199254740993
+            }
+          }
+        }
+      }
+      dropped_attributes_count: 1
+      events {
+        time_unix_nano: 1700000000000000011
+        name: "fixture.event"
+      }
+      dropped_events_count: 2
+      links {
+        trace_id: "\002\003\004\005\006\007\010\t\n\013\014\r\016\017\020\021"
+        span_id: "\001\002\003\004\005\006\007\010"
+        flags: 769
+      }
+      dropped_links_count: 3
+      status {
+        code: STATUS_CODE_OK
+      }
+      flags: 769
+    }
+    schema_url: "https://example.com/schema"
+  }
+}

@@ -44,6 +44,7 @@ class SpanSnapshot:
     kind: SpanKind
     context: SpanContext
     parent_span_id: SpanId | None
+    parent_remote: bool | None
     scope: InstrumentationScope
     resource: Resource
     start_time_ns: int
@@ -63,6 +64,7 @@ class SpanSnapshot:
         self.kind = kind
         self.context = context
         self.parent_span_id = parent_span_id
+        self.parent_remote = None
         self.scope = scope
         self.resource = Resource(AttributeSet([], 0, 0))
         self.start_time_ns = start_time_ns

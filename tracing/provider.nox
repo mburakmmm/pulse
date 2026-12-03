@@ -88,7 +88,10 @@ class RecordingTracer(Tracer):
         fixed_bytes += self.scope.attributes.estimated_bytes + self.resource.attributes.estimated_bytes
         if fixed_bytes > self.record_limits.max_span_bytes:
             raise TelemetryError("span metadata exceeds max_span_bytes")
-        return RecordingSpan(name, kind, context, parent_span_id, self.scope, self.clock, self.attribute_limits, self.record_limits.max_span_bytes - fixed_bytes, self.record_limits, self.resource, exportable)
+        span: RecordingSpan = RecordingSpan(name, kind, context, parent_span_id, self.scope, self.clock, self.attribute_limits, self.record_limits.max_span_bytes - fixed_bytes, self.record_limits, self.resource, exportable)
+        if parent is not None:
+            span.parent_remote = parent.remote
+        return span
 
     def trace_id_for(self, parent: SpanContext | None) -> TraceId:
 

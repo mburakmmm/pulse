@@ -264,7 +264,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Verify OTLP fixtures with checksum-verified protoc
+      - name: Verify OTLP fixtures and Pulse output with checksum-verified protoc and NOX
         shell: bash
         run: |
           set -euo pipefail
@@ -276,7 +276,20 @@ jobs:
             "https://github.com/protocolbuffers/protobuf/releases/download/v36.2/$archive"
           printf '%s  %s\n' "$sha256" "$stage/$archive" | shasum -a 256 -c -
           unzip -q "$stage/$archive" bin/protoc -d "$stage"
-          PROTOC="$stage/bin/protoc" bash scripts/run-otlp-conformance.sh
+          nox_stage="nox-lang-${NOX_VERSION}-linux-x64"
+          nox_base="https://github.com/${NOX_REPOSITORY}/releases/download/${NOX_VERSION}"
+          (
+            cd "$stage"
+            curl --fail --silent --show-error --location --remote-name "${nox_base}/${nox_stage}.tar.gz"
+            curl --fail --silent --show-error --location --remote-name "${nox_base}/${nox_stage}.tar.gz.sha256"
+            shasum -a 256 -c "${nox_stage}.tar.gz.sha256"
+            tar xzf "${nox_stage}.tar.gz"
+          )
+          nox_bin="$stage/$nox_stage/bin/noxc"
+          export NOX_RESOURCE_DIR="$stage/$nox_stage"
+          test "$("$nox_bin" --version 2>&1)" = "noxc ${NOX_VERSION#v}"
+          "$nox_bin" version --build-info | grep -Fx "commit: ${NOX_COMMIT}"
+          PROTOC="$stage/bin/protoc" NOXC="$nox_bin" bash scripts/run-otlp-conformance.sh
 
   ci-success:
     name: CI success

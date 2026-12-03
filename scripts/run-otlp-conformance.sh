@@ -3,6 +3,7 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 protoc_bin="${PROTOC:-protoc}"
+nox_bin="${NOXC:-noxc}"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/pulse-otlp-conformance.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
@@ -33,3 +34,18 @@ verify_fixture() {
 verify_fixture trace traces Trace
 verify_fixture metrics metrics Metrics
 printf 'pulse OTLP fixtures: protoc=36.2 traces=pass metrics=pass truncated=reject\n'
+
+trace_schema="fixtures/otlp/schema"
+trace_source="opentelemetry/proto/collector/trace/v1/trace_service.proto"
+trace_request="opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest"
+trace_expected="fixtures/otlp/pulse-traces.textproto"
+"$protoc_bin" --proto_path="$trace_schema" --encode="$trace_request" "$trace_source" <"$trace_expected" >"$stage/expected-traces.pb"
+
+for backend in llvm qbe; do
+  PULSE_OTLP_OUTPUT="$stage/$backend-traces.pb" "$nox_bin" test --backend "$backend" tests/conformance/otlp_trace_test.nox
+  "$protoc_bin" --proto_path="$trace_schema" --decode="$trace_request" "$trace_source" <"$stage/$backend-traces.pb" >"$stage/$backend-traces.textproto"
+  diff -u "$trace_expected" "$stage/$backend-traces.textproto"
+  cmp "$stage/expected-traces.pb" "$stage/$backend-traces.pb"
+done
+
+printf 'pulse OTLP trace encoder: LLVM=pass QBE=pass independent-decode=pass exact-bytes=pass\n'

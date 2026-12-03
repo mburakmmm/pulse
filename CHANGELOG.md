@@ -39,6 +39,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   deadlines, plus non-recursive export diagnostics.
 - Vendor the pinned OTLP trace and metrics schemas and verify independent
   protobuf request fixtures with protoc 36.2.
+- Encode bounded OTLP trace requests with exact timestamps and raw trace,
+  span and parent IDs. Verify Pulse's LLVM and QBE output with protoc
+  and preserve the known parent locality through span snapshots.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.
