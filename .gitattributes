@@ -11,4 +11,5 @@
 *.wasm binary
 
 fixtures/otlp/*.pb binary
-fixtures/otlp/schema/**/*.proto whitespace=-blank-at-eol
+# Preserve the upstream bytes, including mixed line endings.
+fixtures/otlp/schema/**/*.proto -text !eol whitespace=-blank-at-eol,cr-at-eol
