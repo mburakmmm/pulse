@@ -488,6 +488,15 @@ closure. The portable gate verifies the SHA-256 manifest. Independent
 `protoc 36.2` checks the trace and metrics fixture bytes, decodes them and
 rejects truncated request messages.
 
+The upstream trace schema contains mixed LF and CRLF line endings. Git
+preserves the vendored bytes, and all six schema checksums and both
+fixtures passed in a clean checkout. The local macOS ARM64 core suite
+also passed on QBE and LLVM with NOX 2.2.126.
+
+[CI run #41](https://github.com/mburakmmm/pulse/actions/runs/47132250232)
+passed the independent OTLP fixture job and the Linux x64, Linux ARM64
+and Windows x64 core jobs for `a7e74cbd5c7610556f0d375e0c2814d422906d1c`.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

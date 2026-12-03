@@ -426,7 +426,7 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 
 - [ ] Bağımsız decoder bütün trace ve metric golden bytes'ı doğru okuyor.
 - [ ] 64-bit integer, timestamp ve ID kaybı yok.
-- [x] Fixture’lar pinned şemadan izlenebilir biçimde `protoc` ile yeniden üretilip okunuyor.
+- [x] Fixture’lar pinned şemadan temiz checkout’ta yeniden üretilip okunuyor. [CI #41 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47132250232/job/144344897661)
 
 ### `v0.8.0` — Faz 8: OTLP/HTTP exporters
 
