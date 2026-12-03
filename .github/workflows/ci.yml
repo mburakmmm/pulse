@@ -256,6 +256,28 @@ jobs:
             echo "- Listener ownership/bind exposure: application decision; Pulse supplies a pure handler adapter"
           } >>"$GITHUB_STEP_SUMMARY"
 
+  otlp_fixtures:
+    name: OTLP schema and fixtures / Linux x64
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Verify OTLP fixtures with checksum-verified protoc
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          archive="protoc-36.2-linux-x86_64.zip"
+          sha256="121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278"
+          curl --fail --silent --show-error --location --output "$stage/$archive" \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v36.2/$archive"
+          printf '%s  %s\n' "$sha256" "$stage/$archive" | shasum -a 256 -c -
+          unzip -q "$stage/$archive" bin/protoc -d "$stage"
+          PROTOC="$stage/bin/protoc" bash scripts/run-otlp-conformance.sh
+
   ci-success:
     name: CI success
     if: always()
@@ -263,6 +285,7 @@ jobs:
       - core
       - capability
       - prometheus_conformance
+      - otlp_fixtures
     runs-on: ubuntu-latest
     steps:
       - name: Require every claimed gate
@@ -271,8 +294,10 @@ jobs:
           CORE_RESULT: ${{ needs.core.result }}
           CAPABILITY_RESULT: ${{ needs.capability.result }}
           PROMETHEUS_RESULT: ${{ needs.prometheus_conformance.result }}
+          OTLP_FIXTURE_RESULT: ${{ needs.otlp_fixtures.result }}
         run: |
           set -euo pipefail
           test "$CORE_RESULT" = "success"
           test "$CAPABILITY_RESULT" = "success"
           test "$PROMETHEUS_RESULT" = "success"
+          test "$OTLP_FIXTURE_RESULT" = "success"

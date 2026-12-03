@@ -397,8 +397,8 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 Çıkış kapısı:
 
 - [x] Sampling 0%, 100% ve parent-based senaryoları [CI run #30](https://github.com/mburakmmm/pulse/actions/runs/46489194183) ile dört platformda QBE ve LLVM üzerinde geçti.
-- [ ] Exporter outage request handling'i deadlock etmiyor ve bellek bounded.
-- [ ] Shutdown sonrasında worker/shared-state erişimi yok; repeated shutdown güvenli.
+- [x] Bekleyen ve başarısız exporter testlerinde kayıt kabulü bounded, aktif batch kuyruk bütçesine dahil.
+- [x] Shutdown sonrasında worker join ve kaynak bırakma, iptal ve tekrarlanan çağrılar [CI #38](https://github.com/mburakmmm/pulse/actions/runs/47050978848) ile doğrulandı.
 
 ### `v0.7.0` — Faz 7: OTLP model, mapping ve protobuf
 
@@ -406,7 +406,7 @@ Amaç: Resmî schema'ya göre gerçek OTLP protobuf bytes üretmek.
 
 Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 
-- [ ] Pinned OTLP `.proto` schema kaynak ve checksum kaydı.
+- [x] OTLP v1.11.1 trace ve metrics şemaları, bağımlılıkları ve SHA-256 manifesti eklendi.
 - [ ] Protobuf yaklaşımını capability audit'e göre uygula; custom lookalike schema yok.
 - [ ] Wire types, field numbers, nested messages ve enums.
 - [ ] `AnyValue` integer fidelity, arrays ve bytes.
@@ -417,7 +417,7 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 - [ ] Counter, UpDownCounter, Histogram ve cumulative temporality.
 - [ ] Millisecond clock değerlerini ns'e çevirirken precision-limit belgesi.
 - [ ] Unsupported signal/encoding config-time rejection.
-- [ ] Resmî tooling ile bağımsız üretilmiş canonical fixtures.
+- [x] `protoc 36.2` ile üretilen trace ve metrics golden fixture’ları bağımsız CI kapısına bağlandı.
 - [ ] Bağımsız protobuf decoder ile wire conformance.
 - [ ] Malformed/oversized payload ve integer/ID precision testleri.
 - [ ] JSON mapping uygulanmayacaksa açıkça `unsupported`; protobuf iddiasından bağımsız.
@@ -426,7 +426,7 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 
 - [ ] Bağımsız decoder bütün trace ve metric golden bytes'ı doğru okuyor.
 - [ ] 64-bit integer, timestamp ve ID kaybı yok.
-- [ ] Fixture'lar pinned schema'dan izlenebilir biçimde üretilmiş.
+- [x] Fixture’lar pinned şemadan izlenebilir biçimde `protoc` ile yeniden üretilip okunuyor.
 
 ### `v0.8.0` — Faz 8: OTLP/HTTP exporters
 

@@ -472,10 +472,26 @@ The local core suite and all nine jobs in
 passed. Remote evidence covers `32492ceb560b4e47f4398047f1b1541d8528dd2e`
 with QBE and LLVM on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
 
+## Batch retry and diagnostics evidence
+
+[CI run #38](https://github.com/mburakmmm/pulse/actions/runs/47050978848)
+passed all nine jobs for `4f7ce8d56f2f95ceafd52d6539e873499509bec5`.
+QBE and LLVM cover bounded retry, lease ownership, admission during a
+paused exporter, cancellation, shutdown and post-join diagnostics on
+all four platforms.
+
+## OTLP reference schema and fixtures
+
+The [vendored schemas and reference payloads](../fixtures/otlp/README.md)
+include the trace and metrics service schemas and their complete import
+closure. The portable gate verifies the SHA-256 manifest. Independent
+`protoc 36.2` checks the trace and metrics fixture bytes, decodes them and
+rejects truncated request messages.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
-- Vendored OTLP schema checksum manifest and independent protobuf decoder fixtures.
+- Decode Pulse-produced trace and metrics payloads against the vendored OTLP schema.
 - Real OpenTelemetry Collector integration.
 - Optional gRPC and UDP integration only if Pulse elects to support those exporters.
 

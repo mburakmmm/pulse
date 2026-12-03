@@ -1,0 +1,67 @@
+resource_metrics {
+  resource {
+    attributes {
+      key: "service.name"
+      value {
+        string_value: "pulse-fixture"
+      }
+    }
+  }
+  scope_metrics {
+    scope {
+      name: "pulse.fixture"
+      version: "0.7.0"
+    }
+    metrics {
+      name: "fixture.requests"
+      unit: "1"
+      sum {
+        data_points {
+          start_time_unix_nano: 1700000000000000001
+          time_unix_nano: 1700000000000000021
+          as_int: 9007199254740993
+          attributes {
+            key: "route"
+            value {
+              string_value: "/fixture"
+            }
+          }
+        }
+        aggregation_temporality: AGGREGATION_TEMPORALITY_CUMULATIVE
+        is_monotonic: true
+      }
+    }
+    metrics {
+      name: "fixture.active"
+      unit: "1"
+      sum {
+        data_points {
+          start_time_unix_nano: 1700000000000000001
+          time_unix_nano: 1700000000000000021
+          as_int: -9007199254740993
+        }
+        aggregation_temporality: AGGREGATION_TEMPORALITY_CUMULATIVE
+      }
+    }
+    metrics {
+      name: "fixture.duration"
+      unit: "ms"
+      histogram {
+        data_points {
+          start_time_unix_nano: 1700000000000000001
+          time_unix_nano: 1700000000000000021
+          count: 3
+          sum: 14.5
+          bucket_counts: 1
+          bucket_counts: 0
+          bucket_counts: 2
+          explicit_bounds: 2
+          explicit_bounds: 5
+          min: 1
+          max: 8
+        }
+        aggregation_temporality: AGGREGATION_TEMPORALITY_CUMULATIVE
+      }
+    }
+  }
+}

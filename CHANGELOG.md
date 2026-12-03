@@ -37,6 +37,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   admitted before the barrier.
 - Add bounded batch retries with exponential backoff, jitter and monotonic
   deadlines, plus non-recursive export diagnostics.
+- Vendor the pinned OTLP trace and metrics schemas and verify independent
+  protobuf request fixtures with protoc 36.2.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

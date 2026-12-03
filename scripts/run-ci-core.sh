@@ -6,6 +6,7 @@ cd "$project_root"
 
 bash scripts/check-import-boundaries.sh
 bash scripts/check-private-abi.sh
+bash scripts/verify-otlp-schema.sh
 
 for backend in llvm qbe; do
   bash scripts/run-smoke.sh "$backend"

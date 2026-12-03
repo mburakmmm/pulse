@@ -9,3 +9,6 @@
 *.zip binary
 *.gz binary
 *.wasm binary
+
+fixtures/otlp/*.pb binary
+fixtures/otlp/schema/**/*.proto whitespace=-blank-at-eol
