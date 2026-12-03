@@ -386,13 +386,13 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Boş flush ve tekrar shutdown belgelenmiş sonuçlar üretiyor.
 - [x] Flush ve shutdown [CI run #34](https://github.com/mburakmmm/pulse/actions/runs/46928289296) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [x] Çağıran kontrollü senkron batch poll yolu QBE ve LLVM’de çalışıyor.
-- [ ] Retryable/permanent/partial error modelinin processor yüzeyi.
+- [x] Batch retry: geçici/kalıcı/kısmi sonuç ayrımı, exponential backoff ve ±%20 jitter, deneme ve elapsed sınırları.
 - [x] Worker testinde yavaş exporter, kapasite aşımı ve eşzamanlı shutdown.
 - [x] Worker flush bariyeri aktif batch ve bekleyen FIFO önekini kapsıyor. Eşzamanlı kabul edilen sonraki kayıtlar kuyrukta kalıyor.
 - [x] Worker flush [CI run #37](https://github.com/mburakmmm/pulse/actions/runs/47046061967) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [x] Worker iptali ve kaynaklar bırakıldıktan sonra kayıt girişiminin reddedilmesi.
 - [x] Worker yaşam döngüsü [CI run #35](https://github.com/mburakmmm/pulse/actions/runs/47044929644) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
-- [ ] Diagnostics recursion testi.
+- [x] Batch diagnostic snapshot retry, terminal hata, kısmi ret ve queue drop sayacı sunuyor. Okuma export başlatmıyor.
 
 Çıkış kapısı:
 

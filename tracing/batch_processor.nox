@@ -1,8 +1,10 @@
 from api.tracing import SpanSnapshot
 from core.clock import Clock
-from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_retryable, export_succeeded
 from core.limits import RuntimeLimits
 from exporters.interface import TimedSpanBatchExporter
+from runtime.diagnostics import SpanBatchDiagnostics
+from runtime.retry import RetryTiming, SystemRetryTiming, retry_stopped, wait_retry
 from runtime.span_queue import BatchSpanQueue, SpanBatch, SpanQueueAdmission
 from tracing.processor import check_export_result
 
@@ -17,8 +19,14 @@ class BatchSpanProcessor:
     exporting: bool
     closed: bool
     dropped_shutdown: int
+    retry_timing: RetryTiming
+    retry_attempts: int
+    retry_elapsed_ns: int
+    retried_attempts: int
+    failed_batches: int
+    rejected_spans: int
 
-    def __init__(self, exporter: TimedSpanBatchExporter, clock: Clock, limits: RuntimeLimits) -> None:
+    def __init__(self, exporter: TimedSpanBatchExporter, clock: Clock, limits: RuntimeLimits, retry_timing: RetryTiming | None = None) -> None:
         if limits.scheduled_delay_ms <= 0 or limits.scheduled_delay_ms > 9223372036854:
             raise TelemetryError("span batch delay is out of range")
         if limits.export_timeout_ms <= 0 or limits.export_timeout_ms > 9223372036854:
@@ -27,6 +35,8 @@ class BatchSpanProcessor:
             raise TelemetryError("span flush timeout is out of range")
         if limits.shutdown_timeout_ms <= 0 or limits.shutdown_timeout_ms > 9223372036854:
             raise TelemetryError("span shutdown timeout is out of range")
+        if limits.retry_attempts < 0 or limits.retry_elapsed_ms <= 0 or limits.retry_elapsed_ms > limits.shutdown_timeout_ms:
+            raise TelemetryError("span retry budget is out of range")
         self.exporter = exporter
         self.clock = clock
         self.queue = BatchSpanQueue(limits)
@@ -37,6 +47,15 @@ class BatchSpanProcessor:
         self.exporting = False
         self.closed = False
         self.dropped_shutdown = 0
+        if retry_timing is None:
+            self.retry_timing = SystemRetryTiming()
+        else:
+            self.retry_timing = retry_timing
+        self.retry_attempts = limits.retry_attempts
+        self.retry_elapsed_ns = limits.retry_elapsed_ms * 1000000
+        self.retried_attempts = 0
+        self.failed_batches = 0
+        self.rejected_spans = 0
 
     def on_end(self, snapshot: SpanSnapshot) -> SpanQueueAdmission:
         if self.closed:
@@ -59,23 +78,68 @@ class BatchSpanProcessor:
             return None
         return self.send_batch(batch, self.export_timeout_ms, now)
 
-    def send_batch(self, batch: SpanBatch, timeout_ms: int, started: int) -> ExportResult:
+    def send_batch(self, batch: SpanBatch, timeout_ms: int, started: int, budget_ns: int = 0) -> ExportResult:
         self.exporting = True
         try:
-            return self.export_detached_batch(batch, timeout_ms, started)
+            return self.export_detached_batch(batch, timeout_ms, started, budget_ns)
         finally:
             self.queue.complete_batch(batch)
             self.exporting = False
 
-    def export_detached_batch(self, batch: SpanBatch, timeout_ms: int, started: int) -> ExportResult:
+    def export_detached_batch(self, batch: SpanBatch, timeout_ms: int, started: int, budget_ns: int = 0, stop_handle: int = 0) -> ExportResult:
+        result: ExportResult = ExportResult.Success
         try:
-            count: int = len(batch.spans)
-            result: ExportResult = self.exporter.export_batch_with_timeout(batch.spans, timeout_ms)
-            return check_export_result(result, count, started, self.clock.monotonic_time_ns(), timeout_ms)
+            result = self.export_with_retries(batch, timeout_ms, started, budget_ns, stop_handle)
         except CancelledError as error:
             raise error
         except Exception:
-            return ExportResult.Failure(ErrorKind.Permanent, "span exporter raised an exception")
+            result = ExportResult.Failure(ErrorKind.Permanent, "span exporter raised an exception")
+        if not export_succeeded(result):
+            self.failed_batches += min(1, 9223372036854775807 - self.failed_batches)
+        match result:
+            case ExportResult.Partial(rejected, _):
+                self.rejected_spans += min(rejected, 9223372036854775807 - self.rejected_spans)
+            case _:
+                pass
+        return result
+
+    def export_with_retries(self, batch: SpanBatch, timeout_ms: int, started: int, budget_ns: int, stop_handle: int) -> ExportResult:
+        total_ns: int = budget_ns
+        if self.retry_attempts > 0 and (total_ns <= 0 or self.retry_elapsed_ns < total_ns):
+            total_ns = self.retry_elapsed_ns
+        retries_left: int = self.retry_attempts
+        backoff_ms: int = 100
+        now: int = started
+        count: int = len(batch.spans)
+        result: ExportResult = ExportResult.Failure(ErrorKind.Timeout, "span export budget expired")
+        while retries_left >= 0:
+            attempt_ms: int = timeout_ms
+            if total_ns > 0:
+                attempt_ms = min(attempt_ms, (total_ns - (now - started)) // 1000000)
+            if attempt_ms <= 0:
+                return result
+            if retries_left != self.retry_attempts:
+                if retry_stopped(stop_handle):
+                    return result
+                self.retried_attempts += min(1, 9223372036854775807 - self.retried_attempts)
+            raw: ExportResult = self.exporter.export_batch_with_timeout(batch.spans, attempt_ms)
+            finished: int = self.clock.monotonic_time_ns()
+            result = check_export_result(raw, count, now, finished, attempt_ms)
+            if retries_left == 0 or not export_retryable(raw) or not export_retryable(result) or retry_stopped(stop_handle):
+                return result
+            spread: int = backoff_ms // 5
+            offset: int = max(-spread, min(spread, self.retry_timing.jitter_ms(spread)))
+            delay_ms: int = backoff_ms + offset
+            if delay_ms >= (total_ns - (finished - started)) // 1000000:
+                return result
+            if not wait_retry(self.retry_timing, self.clock, finished, delay_ms, stop_handle):
+                return result
+            now = self.clock.monotonic_time_ns()
+            if now < finished:
+                return ExportResult.Failure(ErrorKind.InvalidState, "monotonic clock moved backwards")
+            backoff_ms = min(2000, backoff_ms * 2)
+            retries_left -= 1
+        return result
 
     def drain(self, budget_ms: int) -> FlushResult:
         # FIFO plus the captured count excludes admissions made by callbacks.
@@ -108,7 +172,7 @@ class BatchSpanProcessor:
                 self.queue.restore_batch(batch)
                 return FlushResult.Timeout
             remaining -= len(batch.spans)
-            result: ExportResult = self.send_batch(batch, min(self.export_timeout_ms, remaining_ms), export_started)
+            result: ExportResult = self.send_batch(batch, self.export_timeout_ms, export_started, budget_ns - (export_started - started))
             if not export_succeeded(result):
                 outcome = FlushResult.Failed
             finished: int = self.clock.monotonic_time_ns()
@@ -148,3 +212,6 @@ class BatchSpanProcessor:
     def discard_pending(self) -> None:
         discarded: int = self.queue.discard_queued()
         self.dropped_shutdown += min(discarded, 9223372036854775807 - self.dropped_shutdown)
+
+    def diagnostics(self) -> SpanBatchDiagnostics:
+        return SpanBatchDiagnostics(self.retried_attempts, self.failed_batches, self.rejected_spans, self.queue.dropped_full, self.queue.dropped_invalid, self.dropped_shutdown)

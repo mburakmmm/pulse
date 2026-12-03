@@ -6,6 +6,7 @@ from core.clock import SystemClock
 from core.errors import ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
 from core.limits import RuntimeLimits
 from exporters.interface import TimedSpanBatchExporter
+from runtime.diagnostics import SpanBatchDiagnostics
 from runtime.span_queue import SpanBatch, SpanQueueAdmission
 from tracing.batch_processor import BatchSpanProcessor
 
@@ -41,11 +42,13 @@ class WorkerDispatch:
     batch: SpanBatch
     started: int
     timeout_ms: int
+    budget_ns: int
 
-    def __init__(self, batch: SpanBatch, started: int, timeout_ms: int) -> None:
+    def __init__(self, batch: SpanBatch, started: int, timeout_ms: int, budget_ns: int) -> None:
         self.batch = batch
         self.started = started
         self.timeout_ms = timeout_ms
+        self.budget_ns = budget_ns
 
 class SpanWorkerState:
     processor: BatchSpanProcessor
@@ -53,7 +56,6 @@ class SpanWorkerState:
     stop_handle: int
     join_handle: int
     shutdown_started: int
-    failed_exports: int
     active_batch: SpanBatch | None
     flush: WorkerFlush | None
 
@@ -63,7 +65,6 @@ class SpanWorkerState:
         self.stop_handle = stop_handle
         self.join_handle = join_handle
         self.shutdown_started = 0
-        self.failed_exports = 0
         self.active_batch = None
         self.flush = None
 
@@ -101,17 +102,19 @@ class SpanWorkerState:
                 return None
             started: int = nox.time.monotonic_ns()
             timeout: int = self.processor.export_timeout_ms
+            budget_ns: int = 0
             if flush is not None and flush.outcome is None:
                 if not flush.pending(started):
                     self.processor.queue.restore_batch(batch)
                     return None
                 timeout = min(timeout, flush.remaining_ms(started))
+                budget_ns = flush.budget_ns - (started - flush.started)
                 if timeout <= 0:
                     flush.outcome = FlushResult.Timeout
                     self.processor.queue.restore_batch(batch)
                     return None
             self.active_batch = batch
-            return WorkerDispatch(batch, started, timeout)
+            return WorkerDispatch(batch, started, timeout, budget_ns)
         finally:
             self.unlock()
 
@@ -146,10 +149,8 @@ async def run_span_worker(state: SpanWorkerState) -> ShutdownResult:
             count: int = len(batch.spans)
             succeeded: bool = False
             try:
-                result: ExportResult = state.processor.export_detached_batch(batch, dispatch.timeout_ms, dispatch.started)
+                result: ExportResult = state.processor.export_detached_batch(batch, dispatch.timeout_ms, dispatch.started, dispatch.budget_ns, state.stop_handle)
                 succeeded = export_succeeded(result)
-                if not succeeded:
-                    state.failed_exports += min(1, 9223372036854775807 - state.failed_exports)
             finally:
                 state.finish_batch(batch, count, succeeded)
         # Observing the lock after closing admission waits out the last producer.
@@ -266,6 +267,11 @@ class WorkerBatchSpanProcessor:
         nox.atomic.from_bool_handle(self.state.stop_handle).free()
         nox.atomic.from_bool_handle(self.state.join_handle).free()
         self.released = True
+
+    def diagnostics_after_join(self) -> SpanBatchDiagnostics:
+        if not self.joined:
+            raise TelemetryError("span worker must be joined before reading diagnostics")
+        return self.state.processor.diagnostics()
 
 def start_worker_batch_span_processor(exporter: TimedSpanBatchExporter, limits: RuntimeLimits) -> WorkerBatchSpanProcessor:
     processor: BatchSpanProcessor = BatchSpanProcessor(exporter, SystemClock(), limits)

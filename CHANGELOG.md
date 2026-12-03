@@ -35,6 +35,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   queue lock, deadline-aware shutdown and explicit release after join.
 - Add a bounded worker flush barrier covering active and queued spans
   admitted before the barrier.
+- Add bounded batch retries with exponential backoff, jitter and monotonic
+  deadlines, plus non-recursive export diagnostics.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

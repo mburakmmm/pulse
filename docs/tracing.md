@@ -285,7 +285,7 @@ The lifecycle methods report `Failed` if a batch failed or was partially
 rejected and the overall deadline did not expire. A failed or timed-out
 export attempt releases the batch. If an exporter already sent it, the
 processor's timeout cannot retract it. The exporter remains responsible for
-its I/O timeout and lifecycle. Retry remains pending.
+its I/O timeout and lifecycle.
 
 ### Worker-driven batch export
 
@@ -315,5 +315,29 @@ release before the worker finishes. The caller owns the exporter and its
 cleanup. The worker path uses a hosted scheduler with multiple workers.
 The caller-driven processor provides explicit polling for single-owner
 applications.
+
+### Batch retry and diagnostics
+
+Both batch processors can retry exporter results classified as `Timeout`
+or `Unavailable`. Each retry holds the original batch lease and reuses its
+record and byte charge. Permanent failures, partial acceptance and a
+known successful transmission completed after its timeout stop the loop.
+An exporter-reported timeout can represent an unknown delivery outcome,
+so retry may produce duplicate spans with the same IDs.
+
+The retry limit counts attempts after the first call. The total elapsed
+budget, including backoff, is capped by `retry_elapsed_ms` and any
+applicable flush or shutdown deadline. Backoff starts at 100 ms, doubles
+to a base cap of 2,000 ms and uses bounded jitter of ±20%. The worker checks
+for shutdown during backoff before starting another attempt. A flush
+published after dispatch waits within its own budget while the active
+export sequence keeps the budget assigned at dispatch. The exporter
+still owns the actual I/O timeout. HTTP status and `Retry-After` mapping
+belong to the transport.
+
+Read `diagnostics()` on the caller-driven processor or
+`diagnostics_after_join()` on a joined worker. The snapshot includes retry
+attempts, failed batches, rejected spans from partial replies and queue
+drops by cause. Reading diagnostics starts no export.
 
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

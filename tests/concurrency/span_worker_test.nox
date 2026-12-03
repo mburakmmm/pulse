@@ -167,11 +167,13 @@ async def exercise() -> None:
     nox.test.assert_true(await spawn barrier.shutdown() == ShutdownResult.Success, "worker shuts down after both flushes")
     barrier.release_after_join()
 
-    rejecting: WorkerBatchSpanProcessor = start_worker_batch_span_processor(RejectingExporter(), RuntimeLimits(4, 8192, 2, 4096, 5000, 1000, 1000, 1000, 0, 1000))
+    rejecting: WorkerBatchSpanProcessor = start_worker_batch_span_processor(RejectingExporter(), RuntimeLimits(4, 8192, 2, 4096, 5000, 1000, 1000, 1000, 1, 1000))
     nox.test.assert_true(admit(rejecting, snapshot) == SpanQueueAdmission.Accepted, "queue a record for the failing exporter")
     nox.test.assert_true(rejecting.force_flush() == FlushResult.Failed, "a failed batch prevents flush success")
     nox.test.assert_true(rejecting.force_flush() == FlushResult.Success, "idle flush is idempotent")
     nox.test.assert_true(await spawn rejecting.shutdown() == ShutdownResult.Success, "worker joins after failed flush")
+    nox.test.assert_eq_int(rejecting.diagnostics_after_join().retried_attempts, 1, "worker performs the single allowed retry")
+    nox.test.assert_eq_int(rejecting.diagnostics_after_join().failed_batches, 1, "failed worker batch is counted once")
     rejecting.release_after_join()
 
     entered.free()

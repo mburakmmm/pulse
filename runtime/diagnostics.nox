@@ -1,0 +1,15 @@
+class SpanBatchDiagnostics:
+    retried_attempts: int
+    failed_batches: int
+    rejected_spans: int
+    dropped_full: int
+    dropped_invalid: int
+    dropped_shutdown: int
+
+    def __init__(self, retried_attempts: int, failed_batches: int, rejected_spans: int, dropped_full: int, dropped_invalid: int, dropped_shutdown: int) -> None:
+        self.retried_attempts = retried_attempts
+        self.failed_batches = failed_batches
+        self.rejected_spans = rejected_spans
+        self.dropped_full = dropped_full
+        self.dropped_invalid = dropped_invalid
+        self.dropped_shutdown = dropped_shutdown

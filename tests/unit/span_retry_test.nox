@@ -1,0 +1,132 @@
+import nox.test
+from api.context import empty_context
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.clock import TestClock
+from core.errors import ErrorKind, ExportResult, FlushResult, TelemetryError, export_succeeded
+from core.ids import SequenceIdGenerator
+from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
+from runtime.span_queue import SpanQueueAdmission
+from tracing.batch_processor import BatchSpanProcessor
+from tracing.provider import RecordingTracerProvider
+
+class FakeRetryTiming:
+    clock: TestClock
+    delays: list[int]
+    jitter: int
+    processor: BatchSpanProcessor | None
+
+    def __init__(self, clock: TestClock, jitter: int = 0) -> None:
+        self.clock = clock
+        self.delays = []
+        self.jitter = jitter
+        self.processor = None
+
+    def sleep_ms(self, delay_ms: int) -> None:
+        self.delays.append(delay_ms)
+        processor: BatchSpanProcessor | None = self.processor
+        if processor is not None:
+            nox.test.assert_eq_int(processor.queue.leased_records, 1, "the retry holds the original lease")
+            nox.test.assert_true(processor.queue.owned_bytes > 0 and processor.queue.queued_records() == 0, "retry retains its original charge")
+        self.clock.advance(0, delay_ms * 1000000)
+
+    def jitter_ms(self, spread_ms: int) -> int:
+        return self.jitter
+
+class ScriptedExporter:
+    clock: TestClock
+    replies: list[ExportResult]
+    delay_ms: int
+    timeouts: list[int]
+    ids: list[str]
+
+    def __init__(self, clock: TestClock, replies: list[ExportResult], delay_ms: int = 0) -> None:
+        self.clock = clock
+        self.replies = replies
+        self.delay_ms = delay_ms
+        self.timeouts = []
+        self.ids = []
+
+    def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
+        reply: ExportResult = self.replies[len(self.timeouts)]
+        self.timeouts.append(timeout_ms)
+        self.ids.append(snapshots[0].context.span_id.value)
+        self.clock.advance(0, self.delay_ms * 1000000)
+        return reply
+
+def limits(attempt_ms: int, flush_ms: int, retries: int, retry_ms: int) -> RuntimeLimits:
+    return RuntimeLimits(2, 8192, 1, 4096, 1, attempt_ms, flush_ms, 1000, retries, retry_ms)
+
+def attempt(processor: BatchSpanProcessor, snapshot: SpanSnapshot) -> ExportResult:
+    nox.test.assert_true(processor.on_end(snapshot) == SpanQueueAdmission.Accepted, "batch input admitted")
+    result: ExportResult | None = processor.poll()
+    if result is None:
+        raise TelemetryError("expected a batch attempt")
+    return result
+
+def assert_failure(result: ExportResult, expected: ErrorKind) -> None:
+    match result:
+        case ExportResult.Failure(kind, message):
+            nox.test.assert_true(kind == expected, "expected typed failure")
+            nox.test.assert_true(message != "private detail", "diagnostics exclude raw exporter text")
+        case _:
+            raise TelemetryError("expected failure")
+
+clock: TestClock = TestClock(100, 100)
+tracer: Tracer = RecordingTracerProvider(clock, SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("retry", None, None)
+span: Span = tracer.start_span("retry", empty_context())
+span.end()
+snapshot: SpanSnapshot | None = span.take_snapshot()
+if snapshot is None:
+    raise TelemetryError("expected ended span")
+
+unavailable: ExportResult = ExportResult.Failure(ErrorKind.Unavailable, "private detail")
+recovering: ScriptedExporter = ScriptedExporter(clock, [unavailable, unavailable, ExportResult.Success])
+timing: FakeRetryTiming = FakeRetryTiming(clock, 1000)
+retry: BatchSpanProcessor = BatchSpanProcessor(recovering, clock, limits(500, 500, 2, 500), timing)
+timing.processor = retry
+nox.test.assert_true(export_succeeded(attempt(retry, snapshot)), "transient failure can recover")
+nox.test.assert_eq_int(timing.delays[0], 120, "first jitter is capped at twenty percent")
+nox.test.assert_eq_int(timing.delays[1], 240, "second backoff doubles")
+nox.test.assert_eq_int(recovering.timeouts[2], 140, "elapsed backoff caps the final attempt timeout")
+nox.test.assert_eq_str(recovering.ids[0], recovering.ids[2], "retry sends the same span identity")
+nox.test.assert_eq_int(retry.retried_attempts, 2, "retry counters count started attempts")
+nox.test.assert_eq_int(retry.failed_batches, 0, "recovered batch does not count as failed")
+nox.test.assert_eq_int(retry.queue.owned_bytes, 0, "final result releases the lease")
+nox.test.assert_true(retry.poll() is None, "diagnostic counters emit no extra telemetry")
+
+exhausted_exporter: ScriptedExporter = ScriptedExporter(clock, [unavailable, unavailable])
+exhausted: BatchSpanProcessor = BatchSpanProcessor(exhausted_exporter, clock, limits(500, 500, 1, 500), FakeRetryTiming(clock))
+assert_failure(attempt(exhausted, snapshot), ErrorKind.Unavailable)
+nox.test.assert_eq_int(len(exhausted_exporter.timeouts), 2, "one retry caps total attempts")
+nox.test.assert_eq_int(exhausted.failed_batches, 1, "only the terminal failure increments failed batches")
+
+expiring_exporter: ScriptedExporter = ScriptedExporter(clock, [unavailable], 80)
+expiring: BatchSpanProcessor = BatchSpanProcessor(expiring_exporter, clock, limits(500, 500, 4, 150), FakeRetryTiming(clock))
+assert_failure(attempt(expiring, snapshot), ErrorKind.Unavailable)
+nox.test.assert_eq_int(expiring_exporter.timeouts[0], 150, "elapsed budget also caps initial timeout")
+nox.test.assert_eq_int(expiring.retried_attempts, 0, "backoff cannot exceed the remaining elapsed budget")
+
+partial_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.Partial(1, "private detail")])
+partial: BatchSpanProcessor = BatchSpanProcessor(partial_exporter, clock, limits(500, 500, 4, 500), FakeRetryTiming(clock))
+nox.test.assert_true(not export_succeeded(attempt(partial, snapshot)), "partial is visible")
+nox.test.assert_eq_int(partial.rejected_spans, 1, "partial rejection count is retained")
+nox.test.assert_eq_int(len(partial_exporter.timeouts), 1, "a partially accepted batch is never replayed")
+
+permanent_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.Failure(ErrorKind.Permanent, "private detail")])
+permanent: BatchSpanProcessor = BatchSpanProcessor(permanent_exporter, clock, limits(500, 500, 4, 500), FakeRetryTiming(clock))
+assert_failure(attempt(permanent, snapshot), ErrorKind.Permanent)
+nox.test.assert_eq_int(len(permanent_exporter.timeouts), 1, "permanent failure is never replayed")
+nox.test.assert_eq_int(permanent.diagnostics().failed_batches, 1, "diagnostic snapshot reports the failure")
+nox.test.assert_eq_int(permanent.diagnostics().retried_attempts, 0, "diagnostic snapshot reports no retries")
+
+late_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.Success], 5)
+late: BatchSpanProcessor = BatchSpanProcessor(late_exporter, clock, limits(5, 500, 4, 500), FakeRetryTiming(clock))
+assert_failure(attempt(late, snapshot), ErrorKind.Timeout)
+nox.test.assert_eq_int(len(late_exporter.timeouts), 1, "known late success is never replayed")
+
+flush_exporter: ScriptedExporter = ScriptedExporter(clock, [unavailable, ExportResult.Success])
+flush: BatchSpanProcessor = BatchSpanProcessor(flush_exporter, clock, limits(500, 121, 4, 500), FakeRetryTiming(clock))
+nox.test.assert_true(flush.on_end(snapshot) == SpanQueueAdmission.Accepted, "queue flush input")
+nox.test.assert_true(flush.force_flush() == FlushResult.Success, "retry fits the flush deadline")
+nox.test.assert_eq_int(flush_exporter.timeouts[0], 121, "flush caps the first call")
+nox.test.assert_eq_int(flush_exporter.timeouts[1], 21, "flush caps retry by its remaining budget")

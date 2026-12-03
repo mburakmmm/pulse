@@ -1,0 +1,47 @@
+import nox.atomic
+import nox.crypto
+import nox.strings
+import nox.tasks
+import nox.time
+from core.clock import Clock
+from core.ids import hex_nibble
+
+protocol RetryTiming:
+    def sleep_ms(self, delay_ms: int) -> None:
+        pass
+
+    def jitter_ms(self, spread_ms: int) -> int:
+        pass
+
+class SystemRetryTiming:
+    def sleep_ms(self, delay_ms: int) -> None:
+        nox.tasks.checkpoint()
+        nox.time.sleep_ms(delay_ms)
+
+    def jitter_ms(self, spread_ms: int) -> int:
+        entropy: str = nox.crypto.secure_random_hex(2)
+        value: int = 0
+        for index in range(4):
+            value = value * 16 + hex_nibble(nox.strings.byte_at(entropy, index))
+        return value % (spread_ms * 2 + 1) - spread_ms
+
+def retry_stopped(stop_handle: int) -> bool:
+    return stop_handle != 0 and nox.atomic.from_bool_handle(stop_handle).load()
+
+def wait_retry(timing: RetryTiming, clock: Clock, started: int, delay_ms: int, stop_handle: int) -> bool:
+    if stop_handle == 0:
+        timing.sleep_ms(delay_ms)
+        return True
+    remaining: int = delay_ms
+    while remaining > 0:
+        if retry_stopped(stop_handle):
+            return False
+        step: int = min(remaining, 10)
+        timing.sleep_ms(step)
+        now: int = clock.monotonic_time_ns()
+        if now < started:
+            return False
+        if now - started >= delay_ms * 1000000:
+            break
+        remaining -= step
+    return not retry_stopped(stop_handle)
