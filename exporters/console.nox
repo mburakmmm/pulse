@@ -19,6 +19,8 @@ def write_attribute_value(writer: JsonWriter, value: AttributeValue) -> None:
             writer.write_float(float_value)
         case AttributeValue.Text(text_value):
             writer.write_string(text_value)
+        case AttributeValue.Bytes(_):
+            writer.write_null()
         case AttributeValue.BooleanArray(bool_values):
             writer.begin_array()
             for bool_item in bool_values:

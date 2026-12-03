@@ -45,6 +45,11 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 - Encode cumulative OTLP metrics for Counter, UpDownCounter and explicit
   Histogram. Preserve signed integer totals and timestamps and verify
   both backends with independent protobuf decoding.
+- Add bounded immutable byte attributes with OTLP `AnyValue.bytes_value`
+  support. Reject binary Prometheus labels and hide binary values in
+  diagnostic metrics JSON.
+- Validate the OTLP signal, protobuf encoding and byte budget before a
+  request encoder can be used.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

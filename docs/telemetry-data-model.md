@@ -5,7 +5,8 @@ Status: Phase 1 local gate complete.
 ## Attributes
 
 `core.attributes.AttributeValue` is an exhaustive NOX enum with scalar boolean,
-integer, float and text variants plus homogeneous arrays of those four types.
+integer, float and text variants, homogeneous arrays of those four types, and a
+`Bytes(value: bytes)` variant for immutable binary values.
 Integers remain signed 64-bit NOX `int` values and never pass through `float`.
 
 `snapshot_attributes` performs the record-boundary snapshot:
@@ -13,15 +14,16 @@ Integers remain signed 64-bit NOX `int` values and never pass through `float`.
 1. sort keys for deterministic output;
 2. reject empty/oversized keys;
 3. drop configured sensitive-key classes before queueing;
-4. validate finite floats and array/string limits;
+4. validate finite floats and array, text and binary limits;
 5. copy every array;
 6. enforce both attribute-count and estimated-owned-byte limits;
 7. retain a dropped count.
 
 The current pre-1.0 policy drops invalid, sensitive or over-limit entries while
 retaining `dropped_count`. Invalid limit configuration raises `TelemetryError`.
-String sizes are UTF-8 byte lengths, not code-point counts. Default limits follow
-ADR-0005.
+Text sizes use UTF-8 byte length. Binary values use raw byte length and share
+the existing `max_string_bytes` per-value limit and total attribute budget.
+Metric series retain the binary type in their identity. Default limits follow ADR-0005.
 
 The built-in sensitive-key classifier is defense in depth, not a complete privacy
 policy. Automatic instrumentation will additionally use explicit allowlists; that

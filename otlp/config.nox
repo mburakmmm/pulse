@@ -1,0 +1,42 @@
+from api.tracing import SpanSnapshot
+from core.errors import TelemetryError
+from core.resource import Resource
+from metrics.model import MetricCollection
+from otlp.mapping_metrics import encode_metrics_request
+from otlp.mapping_traces import encode_trace_request
+from otlp.protobuf import validate_payload_limit
+
+enum OtlpSignal:
+    Traces
+    Metrics
+    Logs
+
+enum OtlpEncoding:
+    Protobuf
+    Json
+
+class OtlpRequestEncoder:
+    signal: OtlpSignal
+    max_payload_bytes: int
+
+    def __init__(self, signal: OtlpSignal, encoding: OtlpEncoding, max_payload_bytes: int) -> None:
+        if signal == OtlpSignal.Logs:
+            raise TelemetryError("OTLP logs are unsupported")
+        if encoding != OtlpEncoding.Protobuf:
+            raise TelemetryError("OTLP JSON encoding is unsupported")
+        validate_payload_limit(max_payload_bytes)
+        self.signal = signal
+        self.max_payload_bytes = max_payload_bytes
+
+    def content_type(self) -> str:
+        return "application/x-protobuf"
+
+    def encode_traces(self, spans: list[SpanSnapshot]) -> str:
+        if self.signal != OtlpSignal.Traces:
+            raise TelemetryError("OTLP encoder is not configured for traces")
+        return encode_trace_request(spans, self.max_payload_bytes)
+
+    def encode_metrics(self, collection: MetricCollection, resource: Resource) -> str:
+        if self.signal != OtlpSignal.Metrics:
+            raise TelemetryError("OTLP encoder is not configured for metrics")
+        return encode_metrics_request(collection, resource, self.max_payload_bytes)

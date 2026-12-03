@@ -2,7 +2,7 @@ import nox.bytes
 import nox.protobuf
 import nox.strings
 from nox.protobuf import Writer
-from core.attributes import AttributeSet, AttributeValue, is_finite, is_sensitive_key
+from core.attributes import AttributeSet, AttributeValue, attribute_bytes_as_ints, is_finite, is_sensitive_key
 from core.errors import TelemetryError
 from core.resource import Resource
 
@@ -71,6 +71,11 @@ class OtlpWriter:
         self.reserve(field, varint_size(size) + size)
         self.wire.bytes_field(field, nox.bytes.list_from_str(value))
 
+    def bytes_field(self, field: int, value: bytes) -> None:
+        size: int = len(value)
+        self.reserve(field, varint_size(size) + size)
+        self.wire.bytes_field(field, attribute_bytes_as_ints(value))
+
     def child(self, field: int) -> OtlpWriter:
         # Reserve room for the tag and at least one byte of length prefix.
         available: int = self.max_bytes - self.wire.size() - varint_size(field << 3) - 1
@@ -93,6 +98,8 @@ def write_any_value(target: OtlpWriter, value: AttributeValue) -> None:
             target.double(4, real)
         case AttributeValue.Text(text):
             target.text(1, text)
+        case AttributeValue.Bytes(binary_value):
+            target.bytes_field(7, binary_value)
         case AttributeValue.BooleanArray(flags):
             array_flags: OtlpWriter = target.child(5)
             for flag_item in flags:
@@ -122,9 +129,12 @@ def write_any_value(target: OtlpWriter, value: AttributeValue) -> None:
                 array_texts.message(1, element_text)
             target.message(5, array_texts)
 
-def request_writer(max_payload_bytes: int) -> OtlpWriter:
+def validate_payload_limit(max_payload_bytes: int) -> None:
     if max_payload_bytes <= 0 or max_payload_bytes > 67108864:
         raise TelemetryError("OTLP max_payload_bytes must be within 1..67108864")
+
+def request_writer(max_payload_bytes: int) -> OtlpWriter:
+    validate_payload_limit(max_payload_bytes)
     return OtlpWriter(max_payload_bytes)
 
 def write_attributes(target: OtlpWriter, field: int, dropped_field: int | None, attributes: AttributeSet) -> None:

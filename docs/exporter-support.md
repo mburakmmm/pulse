@@ -26,8 +26,14 @@ current bounds and explicit limitations are documented in `docs/prometheus.md`.
 The HTTP adapter returns a response but never starts or configures a process-global
 listener. Applications own bind exposure and server lifecycle.
 
-OTLP JSON encoding is unsupported. The trace and cumulative metrics encoders
-produce protobuf request bodies.
+The typed OTLP request encoder accepts traces or cumulative metrics with
+protobuf encoding. Its constructor rejects logs, JSON and invalid byte
+limits. It exposes the validated `application/x-protobuf` media type.
+
+OTLP encodes `AttributeValue.Bytes` as `AnyValue.bytes_value`.
+Diagnostic metric JSON emits `null` for binary attributes. Prometheus
+rejects binary point labels or selected binary Resource labels with a
+bounded render error.
 
 ## Trace exporter contract
 

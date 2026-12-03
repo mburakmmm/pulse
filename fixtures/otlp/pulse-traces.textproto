@@ -22,6 +22,18 @@ resource_spans {
       start_time_unix_nano: 1700000000000000001
       end_time_unix_nano: 1700000000000000021
       attributes {
+        key: "fixture.bytes"
+        value {
+          bytes_value: "\000\377A"
+        }
+      }
+      attributes {
+        key: "fixture.bytes.empty"
+        value {
+          bytes_value: ""
+        }
+      }
+      attributes {
         key: "fixture.empty"
         value {
           array_value {

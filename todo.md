@@ -410,14 +410,14 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 - [x] Ortak bounded protobuf yazıcı ve trace eşlemesi sabitlenmiş `nox.protobuf.Writer` ile çalışıyor.
 - [x] Trace wire types, alan numaraları, nested messages ve enum değerleri bağımsız `protoc` ile doğrulandı.
 - [x] Pulse attribute modeli için `AnyValue` scalar ve array eşlemesi, tam signed int64 dahil.
-- [ ] Pulse attribute modeli için `AnyValue.bytes_value` desteğini değerlendir ve doğrula.
+- [x] Immutable `AttributeValue.Bytes` değerleri `AnyValue.bytes_value` olarak yazılıyor. Boş bayt dizisi, NUL ve yüksek baytlar bağımsız fixture’larla doğrulandı.
 - [x] Trace/span/parent ID’leri protobuf’da ham bayt olarak yazılıyor.
 - [x] ResourceSpans/ScopeSpans/Span eşlemesi.
 - [x] Span events, links, status, flags, dropped counts ve timestamps.
 - [x] ResourceMetrics/ScopeMetrics/Metric/data-point eşlemesi ve scope schema URL aktarımı.
 - [x] Counter, UpDownCounter, Histogram ve cumulative temporality.
 - [x] Trace encoder mevcut `Clock.wall_time_ns()` değerini tam tamsayı olarak taşıyor. Zaman çözünürlüğü kaynak saate bağlı.
-- [ ] Unsupported signal/encoding config-time rejection.
+- [x] `OtlpRequestEncoder` desteklenmeyen sinyal ve kodlamaları, geçersiz byte bütçesini ve yanlış sinyal kullanımını reddediyor.
 - [x] `protoc 36.2` ile üretilen trace ve metrics golden fixture’ları bağımsız CI kapısına bağlandı.
 - [x] Pulse trace çıktısı QBE ve LLVM’de bağımsız protobuf decoder ve golden byte karşılaştırmasından geçiyor. [CI #43 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47137302423/job/144363141160)
 - [x] Trace testleri geçersiz UTF-8, geçersiz ID, ters timestamp ve yük boyutu sınırını kapsıyor.

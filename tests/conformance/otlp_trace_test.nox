@@ -6,7 +6,7 @@ import nox.test
 from nox.os import OsError
 from api.context import SpanContext, TelemetryContext, TraceFlags
 from api.tracing import SpanEvent, SpanKind, SpanLink, SpanSnapshot, SpanStatus
-from core.attributes import AttributeEntry, AttributeSet, AttributeValue, snapshot_attributes
+from core.attributes import AttributeEntry, AttributeSet, AttributeValue, attribute_bytes_as_ints, snapshot_attributes
 from core.clock import TestClock
 from core.errors import TelemetryError
 from core.ids import SequenceIdGenerator, SpanId, TraceId
@@ -14,6 +14,7 @@ from core.limits import AttributeLimits, default_attribute_limits, default_recor
 from core.resource import Resource, resource_from_layers
 from core.scope import InstrumentationScope
 from exporters.span_copy import SpanCopyBudget
+from otlp.config import OtlpEncoding, OtlpRequestEncoder, OtlpSignal
 from otlp.mapping_traces import encode_trace_request
 from tracing.provider import RecordingTracer
 from tracing.span import RecordingSpan
@@ -26,20 +27,52 @@ def assert_rejected(spans: list[SpanSnapshot], max_bytes: int) -> None:
         rejected = True
     nox.test.assert_true(rejected, "malformed or oversized OTLP trace request is rejected")
 
+def assert_config_rejected(signal: OtlpSignal, encoding: OtlpEncoding, max_bytes: int) -> None:
+    rejected: bool = False
+    try:
+        OtlpRequestEncoder(signal, encoding, max_bytes)
+    except TelemetryError:
+        rejected = True
+    nox.test.assert_true(rejected, "unsupported encoder configuration fails at construction")
+
+assert_config_rejected(OtlpSignal.Logs, OtlpEncoding.Protobuf, 65536)
+assert_config_rejected(OtlpSignal.Traces, OtlpEncoding.Json, 65536)
+assert_config_rejected(OtlpSignal.Metrics, OtlpEncoding.Json, 65536)
+assert_config_rejected(OtlpSignal.Metrics, OtlpEncoding.Protobuf, 0)
+assert_config_rejected(OtlpSignal.Traces, OtlpEncoding.Protobuf, 67108865)
+
+wrong_signal: bool = False
+try:
+    OtlpRequestEncoder(OtlpSignal.Metrics, OtlpEncoding.Protobuf, 65536).encode_traces([])
+except TelemetryError:
+    wrong_signal = True
+nox.test.assert_true(wrong_signal, "metric encoder rejects trace requests")
+
 limits: AttributeLimits = default_attribute_limits()
 resource: Resource = resource_from_layers({}, {}, {"service.name": AttributeValue.Text("pulse-fixture")}, limits)
 parent: SpanContext = SpanContext(TraceId("00ff101112131415161718191a1b1c1d"), SpanId("0800090a0b0c0dff"), TraceFlags.Sampled, "fixture=opaque", True)
 tracer: RecordingTracer = RecordingTracer(InstrumentationScope("pulse.fixture", "0.7.0", "https://example.com/schema", {}, limits), TestClock(1700000000000000001, 1), SequenceIdGenerator(0, 0), limits, default_record_limits(), resource)
 recording: RecordingSpan = tracer.start_recording_span("parent flag probe", TelemetryContext(parent), SpanKind.Server)
+source: list[int] = [0, 255, 65]
+raw: bytes = bytes(source)
+recording.set_attribute("fixture.bytes", AttributeValue.Bytes(raw))
+recording.set_attribute("authorization", AttributeValue.Bytes(raw))
+source[1] = 42
 recording.end()
 recorded: SpanSnapshot | None = recording.take_snapshot()
 if recorded is None:
     raise TelemetryError("parent flag probe did not record a snapshot")
 copied: SpanSnapshot = SpanCopyBudget(65536).copy_snapshot(recorded)
 nox.test.assert_true(copied.parent_remote == True, "remote parent survives the provider and snapshot copy")
+nox.test.assert_eq_int(copied.attributes.dropped_count, 1, "sensitive byte attributes are dropped during recording")
+match copied.attributes.entries[0].value:
+    case AttributeValue.Bytes(binary):
+        nox.test.assert_eq_int(attribute_bytes_as_ints(binary)[1], 255, "recorded binary is isolated from caller mutation")
+    case _:
+        nox.test.assert_true(False, "span snapshot retains the byte attribute type")
 
 context: SpanContext = SpanContext(parent.trace_id, SpanId("0080010203040506"), TraceFlags.Sampled, parent.tracestate, False)
-attrs: AttributeSet = snapshot_attributes({"fixture.integer": AttributeValue.Integer(9007199254740993), "fixture.values": AttributeValue.IntegerArray([-9223372036854775808, -9007199254740993, 9007199254740993]), "fixture.flags": AttributeValue.BooleanArray([False]), "fixture.reals": AttributeValue.FloatArray([1.25]), "fixture.texts": AttributeValue.TextArray(["", "Türkçe"]), "fixture.empty": AttributeValue.TextArray([])}, limits, True)
+attrs: AttributeSet = snapshot_attributes({"fixture.bytes": copied.attributes.entries[0].value, "fixture.bytes.empty": AttributeValue.Bytes("".encode()), "fixture.integer": AttributeValue.Integer(9007199254740993), "fixture.values": AttributeValue.IntegerArray([-9223372036854775808, -9007199254740993, 9007199254740993]), "fixture.flags": AttributeValue.BooleanArray([False]), "fixture.reals": AttributeValue.FloatArray([1.25]), "fixture.texts": AttributeValue.TextArray(["", "Türkçe"]), "fixture.empty": AttributeValue.TextArray([])}, limits, True)
 attrs.entries.append(AttributeEntry("authorization", AttributeValue.Text("never-export-this")))
 span: SpanSnapshot = SpanSnapshot("GET /fixture", SpanKind.Server, context, parent.span_id, copied.scope, 1700000000000000001, 1700000000000000021, 20, attrs)
 span.parent_remote = copied.parent_remote
@@ -49,7 +82,9 @@ span.links = [SpanLink(SpanContext(TraceId("02030405060708090a0b0c0d0e0f1011"), 
 span.dropped_events = 2
 span.dropped_links = 3
 span.status = SpanStatus.Ok
-payload: str = encode_trace_request([span], 65536)
+encoder: OtlpRequestEncoder = OtlpRequestEncoder(OtlpSignal.Traces, OtlpEncoding.Protobuf, 65536)
+nox.test.assert_eq_str(encoder.content_type(), "application/x-protobuf", "validated encoder advertises protobuf media type")
+payload: str = encoder.encode_traces([span])
 length: int = nox.strings.byte_len(payload)
 nox.test.assert_true(length > 0, "nonempty span has a wire payload")
 nox.test.assert_eq_int(nox.strings.byte_len(encode_trace_request([span], length)), length, "exact wire budget is accepted")

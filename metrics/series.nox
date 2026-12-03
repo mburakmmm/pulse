@@ -1,6 +1,6 @@
 import nox.protobuf
 from nox.protobuf import Writer
-from core.attributes import AttributeEntry, AttributeSet, AttributeValue
+from core.attributes import AttributeEntry, AttributeSet, AttributeValue, attribute_bytes_as_ints
 from core.errors import TelemetryError
 
 def write_series_attribute(writer: Writer, entry: AttributeEntry) -> None:
@@ -35,6 +35,9 @@ def write_series_attribute(writer: Writer, entry: AttributeEntry) -> None:
             item.varint(2, 8)
             for text_item in text_values:
                 item.string(3, text_item)
+        case AttributeValue.Bytes(binary_value):
+            item.varint(2, 9)
+            item.bytes_field(3, attribute_bytes_as_ints(binary_value))
     writer.message(1, item)
 
 def canonical_series_key(attributes: AttributeSet) -> str:
@@ -59,6 +62,8 @@ def copy_attribute_value(value: AttributeValue) -> AttributeValue:
             return AttributeValue.Float(float_value)
         case AttributeValue.Text(text_value):
             return AttributeValue.Text(text_value)
+        case AttributeValue.Bytes(binary_value):
+            return AttributeValue.Bytes(binary_value)
         case AttributeValue.BooleanArray(bool_values):
             copied_bools: list[bool] = []
             for bool_item in bool_values:

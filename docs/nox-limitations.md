@@ -491,6 +491,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 6 — worker flush barrier | No new NOX limitation observed | Four-worker FIFO barrier and timeout tests on QBE and LLVM |
 | Phase 6 — bounded batch retry | No new NOX limitation observed | Injected-clock retry tests and hosted worker retry on QBE and LLVM |
 | Phase 7 — OTLP metrics encoding | `NOX-CAP-PROTOBUF-002` on 2.2.126 | Checker probe and packed-reference decode comparison on QBE and LLVM |
+| Phase 7 — OTLP binary attributes and encoder configuration | No new NOX limitation observed | Public byte indexing smoke probe and independent trace and metrics decode on QBE and LLVM |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

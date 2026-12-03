@@ -214,6 +214,8 @@ def attribute_label_value(value: AttributeValue) -> str:
             return str(float_item)
         case AttributeValue.Text(text_item):
             return text_item
+        case AttributeValue.Bytes(_):
+            raise TelemetryError("Prometheus labels do not support binary attributes")
         case _:
             return attribute_array_json(value)
 

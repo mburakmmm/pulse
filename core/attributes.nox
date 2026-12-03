@@ -11,6 +11,7 @@ enum AttributeValue:
     IntegerArray(values: list[int])
     FloatArray(values: list[float])
     TextArray(values: list[str])
+    Bytes(value: bytes)
 
 class AttributeEntry:
     key: str
@@ -55,6 +56,10 @@ def snapshot_attribute_value(value: AttributeValue, limits: AttributeLimits) -> 
             if nox.strings.byte_len(text_value) > limits.max_string_bytes:
                 raise TelemetryError("attribute string exceeds max_string_bytes")
             return AttributeValue.Text(text_value)
+        case AttributeValue.Bytes(binary_value):
+            if len(binary_value) > limits.max_string_bytes:
+                raise TelemetryError("attribute bytes exceed max_string_bytes")
+            return AttributeValue.Bytes(binary_value)
         case AttributeValue.BooleanArray(bool_values):
             if len(bool_values) > limits.max_array_elements:
                 raise TelemetryError("attribute array exceeds max_array_elements")
@@ -98,6 +103,8 @@ def estimated_attribute_value_bytes(value: AttributeValue) -> int:
             return 8
         case AttributeValue.Text(size_text):
             return nox.strings.byte_len(size_text)
+        case AttributeValue.Bytes(size_binary):
+            return len(size_binary)
         case AttributeValue.BooleanArray(size_bools):
             return len(size_bools)
         case AttributeValue.IntegerArray(size_ints):
@@ -109,6 +116,14 @@ def estimated_attribute_value_bytes(value: AttributeValue) -> int:
             for size_item in size_texts:
                 total += nox.strings.byte_len(size_item)
             return total
+
+def attribute_bytes_as_ints(value: bytes) -> list[int]:
+    result: list[int] = []
+    index: int = 0
+    while index < len(value):
+        result.append(value[index])
+        index += 1
+    return result
 
 def snapshot_attributes(values: dict[str, AttributeValue], limits: AttributeLimits, drop_sensitive: bool) -> AttributeSet:
     keys: list[str] = []

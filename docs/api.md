@@ -69,6 +69,13 @@ path is `export_ended_span(span, exporter)`. Use
 or `exporters.trace_console.ConsoleSpanExporter` for allowlisted JSON
 summaries. See the [trace exporter contract](exporter-support.md#trace-exporter-contract).
 
+`otlp.config.OtlpRequestEncoder` selects a signal, protobuf encoding and
+payload byte budget at construction. Call `encode_traces(spans)` or
+`encode_metrics(collection, resource)` for the configured signal. Both
+methods return a binary-safe `str` body. Binary attributes use
+`AttributeValue.Bytes(bytes([0, 255]))` and retain their type and raw bytes
+through those encoders.
+
 `exporters.prometheus.render_metrics` maps an immutable cumulative collection to
 bounded Prometheus text exposition `0.0.4`. It covers Counter, UpDownCounter and
 explicit Histogram output, and its golden fixture passes Prometheus `promtool`

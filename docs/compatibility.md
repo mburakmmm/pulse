@@ -515,8 +515,15 @@ macOS ARM64 and Windows x64.
 The encoder consumes recorded snapshots. It emits one resource and
 scope envelope per exportable span in input order, preserving each
 span's metadata. The configured byte limit includes every envelope
-and the length prefixes. Standalone binary attributes and HTTP transport
-are pending.
+and the length prefixes. HTTP transport is pending.
+
+The public NOX `bytes` type preserves embedded NUL and high bytes.
+`len(value)` provides the byte length and indexing returns an integer
+byte for the public protobuf writer's `list[int]` API. On the pinned
+NOX toolchain, the trace fixture verifies populated and empty
+`AnyValue.bytes_value` fields, with the populated value read from a copied
+recording span. The metrics edge fixture independently verifies a binary
+histogram dimension.
 
 ### Pulse metrics request encoding
 
