@@ -1,0 +1,130 @@
+import nox.atomic
+import nox.tasks
+import nox.test
+import nox.time
+from nox.atomic import AtomicBool, AtomicInt
+from api.context import empty_context
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.clock import TestClock
+from core.errors import ExportResult, ShutdownResult, TelemetryError
+from core.ids import SequenceIdGenerator
+from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
+from runtime.span_queue import SpanQueueAdmission
+from tracing.provider import RecordingTracerProvider
+from tracing.worker_batch_processor import WorkerBatchSpanProcessor, start_worker_batch_span_processor
+
+class PausedExporter:
+    entered: int
+    resume: int
+    calls: int
+
+    def __init__(self, entered: int, resume: int, calls: int) -> None:
+        self.entered = entered
+        self.resume = resume
+        self.calls = calls
+
+    def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
+        count: int = nox.atomic.from_int_handle(self.calls).increment()
+        if count == 1:
+            nox.atomic.from_bool_handle(self.entered).store(True)
+            started: int = nox.time.monotonic_ns()
+            while not nox.atomic.from_bool_handle(self.resume).load():
+                nox.tasks.checkpoint()
+                if nox.time.monotonic_ns() - started >= timeout_ms * 1000000:
+                    return ExportResult.Success
+                nox.time.sleep_ms(1)
+        return ExportResult.Success
+
+def make_span(tracer: Tracer, name: str) -> SpanSnapshot:
+    span: Span = tracer.start_span(name, empty_context())
+    span.end()
+    snapshot: SpanSnapshot | None = span.take_snapshot()
+    if snapshot is None:
+        raise TelemetryError("expected ended snapshot")
+    return snapshot
+
+def admit(processor: WorkerBatchSpanProcessor, snapshot: SpanSnapshot) -> SpanQueueAdmission:
+    started: int = nox.time.monotonic_ns()
+    result: SpanQueueAdmission = processor.on_end(snapshot)
+    while result == SpanQueueAdmission.Busy:
+        if nox.time.monotonic_ns() - started >= 2000000000:
+            raise TelemetryError("worker admission stayed busy")
+        nox.time.sleep_ms(1)
+        result = processor.on_end(snapshot)
+    return result
+
+async def exercise() -> None:
+    entered: AtomicBool = nox.atomic.new_bool(False)
+    resume: AtomicBool = nox.atomic.new_bool(False)
+    calls: AtomicInt = nox.atomic.new_int(0)
+    clock: TestClock = TestClock(100, 100)
+    tracer: Tracer = RecordingTracerProvider(clock, SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("worker", None, None)
+    snapshot: SpanSnapshot = make_span(tracer, "first")
+    second: SpanSnapshot = make_span(tracer, "second")
+    processor: WorkerBatchSpanProcessor = start_worker_batch_span_processor(PausedExporter(entered.handle, resume.handle, calls.handle), RuntimeLimits(2, 8192, 1, 4096, 1, 5000, 1000, 25, 0, 25))
+    nox.test.assert_true(admit(processor, snapshot) == SpanQueueAdmission.Accepted, "admit first record")
+    started: int = nox.time.monotonic_ns()
+    while not entered.load():
+        if nox.time.monotonic_ns() - started >= 2000000000:
+            raise TelemetryError("worker did not reach exporter")
+        nox.time.sleep_ms(1)
+    nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Accepted, "admission is available during exporter call")
+    nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Full, "in-flight record consumes capacity")
+    first_shutdown: Task[ShutdownResult] = spawn processor.shutdown()
+    second_shutdown: Task[ShutdownResult] = spawn processor.shutdown()
+    nox.test.assert_true(await first_shutdown == ShutdownResult.Timeout, "first shutdown times out while exporter is paused")
+    nox.test.assert_true(await second_shutdown == ShutdownResult.Timeout, "concurrent shutdown does not create another drain")
+    nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Closed, "shutdown closes admission before the join")
+    blocked: bool = False
+    try:
+        processor.release_after_join()
+    except TelemetryError:
+        blocked = True
+    nox.test.assert_true(blocked, "shared resources cannot be released before join")
+    resume.store(True)
+    joined: ShutdownResult = await spawn processor.shutdown()
+    if joined == ShutdownResult.Timeout and not processor.joined:
+        joined = await spawn processor.shutdown()
+    nox.test.assert_true(processor.joined, "worker is joined after exporter returns")
+    nox.test.assert_true(joined == ShutdownResult.Timeout, "the original shutdown deadline is retained")
+    nox.test.assert_eq_int(calls.load(), 1, "expired shutdown starts no further exports")
+    nox.test.assert_eq_int(processor.state.processor.dropped_shutdown, 1, "remaining record was counted as dropped")
+    nox.test.assert_eq_int(processor.state.processor.queue.owned_bytes, 0, "worker releases queued and active bytes")
+    nox.test.assert_true(await spawn processor.shutdown() == ShutdownResult.AlreadyShutdown, "repeat shutdown is stable")
+    processor.release_after_join()
+    processor.release_after_join()
+    nox.test.assert_true(processor.on_end(snapshot) == SpanQueueAdmission.Closed, "post-release admission makes no shared-state access")
+
+    entered.store(False)
+    resume.store(False)
+    calls.store(0)
+    cancelled: WorkerBatchSpanProcessor = start_worker_batch_span_processor(PausedExporter(entered.handle, resume.handle, calls.handle), RuntimeLimits(2, 8192, 1, 4096, 1, 5000, 1000, 1000, 0, 1000))
+    nox.test.assert_true(admit(cancelled, snapshot) == SpanQueueAdmission.Accepted, "admit cancellation input")
+    started = nox.time.monotonic_ns()
+    while not entered.load():
+        if nox.time.monotonic_ns() - started >= 2000000000:
+            raise TelemetryError("worker did not reach exporter before cancellation")
+        nox.time.sleep_ms(1)
+    nox.test.assert_true(cancelled.on_end(second) == SpanQueueAdmission.Accepted, "queue a record behind cancelled export")
+    cancelled.worker.cancel()
+    cancelled_result: ShutdownResult = await spawn cancelled.shutdown()
+    nox.test.assert_true(cancelled_result == ShutdownResult.Failed and cancelled.joined, "cancelled worker reports failure after join")
+    cancelled.release_after_join()
+    nox.test.assert_eq_int(cancelled.state.processor.queue.owned_bytes, 0, "cancelled worker releases shared storage")
+    nox.test.assert_eq_int(cancelled.state.processor.dropped_shutdown, 1, "cancelled worker counts its unattempted record")
+    nox.test.assert_true(cancelled.on_end(snapshot) == SpanQueueAdmission.Closed, "cancelled worker no longer admits records")
+
+    resume.store(True)
+    calls.store(0)
+    regular: WorkerBatchSpanProcessor = start_worker_batch_span_processor(PausedExporter(entered.handle, resume.handle, calls.handle), RuntimeLimits(2, 8192, 2, 4096, 5000, 1000, 1000, 1000, 0, 1000))
+    nox.test.assert_true(admit(regular, snapshot) == SpanQueueAdmission.Accepted, "admit a partial batch")
+    nox.test.assert_true(await spawn regular.shutdown() == ShutdownResult.Success, "worker drains the partial batch within its deadline")
+    nox.test.assert_eq_int(calls.load(), 1, "shutdown exports the pending record exactly once")
+    regular.release_after_join()
+
+    entered.free()
+    resume.free()
+    calls.free()
+
+probe: Task[None] = spawn exercise()
+await probe

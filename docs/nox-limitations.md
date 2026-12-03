@@ -266,6 +266,15 @@ design boundaries.
 - Gate: `scripts/run-nox-framework-regressions.sh` exercises the standalone
   fixture, and the W3C fixture runner uses `elif` directly.
 
+### NOX-ASYNC-002 — Direct await of an async method call requires a Task
+
+- Status: `DESIGN-LIMIT` on NOX 2.2.126. The
+  `fixtures/capability/direct_await_async_method.nox.txt` probe fails
+  `noxc check` with `TypeMismatch`. The same probe checks after replacing
+  `await worker.stop()` with `await (spawn worker.stop())`.
+- Pulse containment: spawn the shutdown method and await its task. Worker
+  lifecycle tests exercise this call shape on QBE and LLVM.
+
 ### NOX-CODEGEN-003 — Context manager on a class field fails executable codegen
 
 - Status: `CLOSED` in 2.2.63 and re-verified on 2.2.70.
@@ -456,6 +465,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 6 — bounded span queue | `NOX-TYPE-007` on 2.2.126 | Explicit lease identity, including stale and foreign completion tests |
 | Phase 6 — caller-driven batch export | No new NOX limitation observed | `batch_span_processor_test.nox` checks scheduled export, timeout and cancellation on QBE and LLVM |
 | Phase 6 — batch flush and shutdown | No new NOX limitation observed | Two-backend FIFO barrier, handoff timeout, cancellation and repeated shutdown tests |
+| Phase 6 — batch worker lifecycle | `NOX-ASYNC-002` on 2.2.126 | Direct-await checker probe and hosted worker concurrency test |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

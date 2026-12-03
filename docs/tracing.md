@@ -285,6 +285,27 @@ The lifecycle methods report `Failed` if a batch failed or was partially
 rejected and the overall deadline did not expire. A failed or timed-out
 export attempt releases the batch. If an exporter already sent it, the
 processor's timeout cannot retract it. The exporter remains responsible for
-its I/O timeout and lifecycle. Worker scheduling and retry remain pending.
+its I/O timeout and lifecycle. Retry remains pending.
+
+### Worker-driven batch export
+
+`start_worker_batch_span_processor(exporter, limits)` opts into a hosted
+NOX task. It uses the same bounded FIFO and timed batch exporter. The worker
+checks the queue periodically. `on_end` attempts the queue lock once and
+returns `Busy` on contention. Export happens after releasing that lock.
+The active batch stays charged to the queue until its lease is released.
+
+Call `await (spawn processor.shutdown())` to close admission and wait for
+the worker. Concurrent shutdown calls return `Timeout` while another
+caller owns the join. A wait timeout leaves the worker and its resources
+alive. A later shutdown call can finish joining it. The original shutdown
+deadline limits all further export attempts.
+
+After the worker and all calling tasks have finished, call
+`release_after_join()` to release the private atomics. The method rejects
+release before the worker finishes. The caller owns the exporter and its
+cleanup. The worker path uses a hosted scheduler with multiple workers.
+The caller-driven processor provides explicit polling and flush barriers
+for single-owner applications.
 
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

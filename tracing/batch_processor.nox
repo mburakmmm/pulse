@@ -62,6 +62,13 @@ class BatchSpanProcessor:
     def send_batch(self, batch: SpanBatch, timeout_ms: int, started: int) -> ExportResult:
         self.exporting = True
         try:
+            return self.export_detached_batch(batch, timeout_ms, started)
+        finally:
+            self.queue.complete_batch(batch)
+            self.exporting = False
+
+    def export_detached_batch(self, batch: SpanBatch, timeout_ms: int, started: int) -> ExportResult:
+        try:
             count: int = len(batch.spans)
             result: ExportResult = self.exporter.export_batch_with_timeout(batch.spans, timeout_ms)
             return check_export_result(result, count, started, self.clock.monotonic_time_ns(), timeout_ms)
@@ -69,9 +76,6 @@ class BatchSpanProcessor:
             raise error
         except Exception:
             return ExportResult.Failure(ErrorKind.Permanent, "span exporter raised an exception")
-        finally:
-            self.queue.complete_batch(batch)
-            self.exporting = False
 
     def drain(self, budget_ms: int) -> FlushResult:
         # FIFO plus the captured count excludes admissions made by callbacks.
@@ -123,18 +127,24 @@ class BatchSpanProcessor:
         return self.drain(self.flush_timeout_ms)
 
     def shutdown(self) -> ShutdownResult:
+        return self.shutdown_with_budget(self.shutdown_timeout_ms)
+
+    def shutdown_with_budget(self, budget_ms: int) -> ShutdownResult:
         if self.closed:
             return ShutdownResult.AlreadyShutdown
         if self.exporting:
             return ShutdownResult.Timeout
         self.closed = True
         try:
-            outcome: FlushResult = self.drain(self.shutdown_timeout_ms)
+            outcome: FlushResult = self.drain(budget_ms)
             if outcome == FlushResult.Timeout:
                 return ShutdownResult.Timeout
             if outcome != FlushResult.Success:
                 return ShutdownResult.Failed
             return ShutdownResult.Success
         finally:
-            discarded: int = self.queue.discard_queued()
-            self.dropped_shutdown += min(discarded, 9223372036854775807 - self.dropped_shutdown)
+            self.discard_pending()
+
+    def discard_pending(self) -> None:
+        discarded: int = self.queue.discard_queued()
+        self.dropped_shutdown += min(discarded, 9223372036854775807 - self.dropped_shutdown)

@@ -379,16 +379,17 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Batch shutdown timeout. Kalan süre export’a aktarılıyor, gönderilemeyen kayıtlar sayılarak bırakılıyor.
 - [x] `drop_newest` politikası ve ayrı doluluk/geçersiz kayıt sayaçları.
 - [x] Caller-driven kayıt yolunda bounded enqueue. Export yalnız açık poll/flush/shutdown ile başlıyor.
-- [ ] Export sırasında application lock tutulmadığı testi.
+- [x] Worker exporter beklerken başka bir kayıt kabul ediliyor. Export kuyruk kilidi dışında çalışıyor.
 - [x] Force-flush bariyeri çağrıdan önce kabul edilen FIFO önekini kapsıyor. Sonraki kayıtlar kuyrukta kalıyor.
 - [x] Caller-driven shutdown yeni kayıtları reddediyor, kalanları deadline içinde gönderiyor veya sayarak bırakıyor.
-- [ ] Worker tabanlı shutdown: worker join ve paylaşılan kaynak ömrü.
+- [x] Worker tabanlı shutdown: admission kapanışı, timeout, join ve paylaşılan kaynakların join sonrasında bırakılması.
 - [x] Boş flush ve tekrar shutdown belgelenmiş sonuçlar üretiyor.
 - [x] Flush ve shutdown [CI run #34](https://github.com/mburakmmm/pulse/actions/runs/46928289296) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [x] Çağıran kontrollü senkron batch poll yolu QBE ve LLVM’de çalışıyor.
 - [ ] Retryable/permanent/partial error modelinin processor yüzeyi.
-- [ ] Slow exporter, overflow, concurrent flush/record, shutdown race testleri.
-- [ ] Worker cancellation ve freed-state erişimi stress testi.
+- [x] Worker testinde yavaş exporter, kapasite aşımı ve eşzamanlı shutdown.
+- [ ] Worker üzerinde concurrent flush/record testi ve flush bariyeri.
+- [x] Worker iptali ve kaynaklar bırakıldıktan sonra kayıt girişiminin reddedilmesi.
 - [ ] Diagnostics recursion testi.
 
 Çıkış kapısı:

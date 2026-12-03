@@ -1,0 +1,10 @@
+class Worker:
+    async def stop(self) -> int:
+        return 7
+
+async def check_worker() -> None:
+    worker: Worker = Worker()
+    print(await worker.stop())
+
+probe: Task[None] = spawn check_worker()
+await probe

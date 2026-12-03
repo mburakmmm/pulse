@@ -1,0 +1,169 @@
+import nox.atomic
+import nox.tasks
+import nox.time
+from api.tracing import SpanSnapshot
+from core.clock import SystemClock
+from core.errors import ExportResult, ShutdownResult, TelemetryError, export_succeeded
+from core.limits import RuntimeLimits
+from exporters.interface import TimedSpanBatchExporter
+from runtime.span_queue import SpanBatch, SpanQueueAdmission
+from tracing.batch_processor import BatchSpanProcessor
+
+class SpanWorkerState:
+    processor: BatchSpanProcessor
+    lock_handle: int
+    stop_handle: int
+    join_handle: int
+    shutdown_started: int
+    failed_exports: int
+    active_batch: SpanBatch | None
+
+    def __init__(self, processor: BatchSpanProcessor, lock_handle: int, stop_handle: int, join_handle: int) -> None:
+        self.processor = processor
+        self.lock_handle = lock_handle
+        self.stop_handle = stop_handle
+        self.join_handle = join_handle
+        self.shutdown_started = 0
+        self.failed_exports = 0
+        self.active_batch = None
+
+    def stopping(self) -> bool:
+        return nox.atomic.from_bool_handle(self.stop_handle).load()
+
+    def try_lock(self) -> bool:
+        return nox.atomic.from_int_handle(self.lock_handle).compare_and_swap(0, 1)
+
+    def unlock(self) -> None:
+        nox.atomic.from_int_handle(self.lock_handle).store(0)
+
+    def wait_lock(self) -> None:
+        while not self.try_lock():
+            nox.time.sleep_ms(1)
+
+    def take_ready_batch(self, now: int) -> SpanBatch | None:
+        if not self.try_lock():
+            return None
+        try:
+            if self.stopping():
+                return None
+            oldest: int | None = self.processor.queue.oldest_enqueue_ns()
+            if oldest is None or now < oldest:
+                return None
+            if self.processor.queue.queued_records() < self.processor.queue.max_batch_records and now - oldest < self.processor.scheduled_delay_ns:
+                return None
+            batch: SpanBatch | None = self.processor.queue.take_batch()
+            self.active_batch = batch
+            return batch
+        finally:
+            self.unlock()
+
+async def run_span_worker(state: SpanWorkerState) -> ShutdownResult:
+    try:
+        while not state.stopping():
+            nox.tasks.checkpoint()
+            batch: SpanBatch | None = state.take_ready_batch(nox.time.monotonic_ns())
+            if batch is None:
+                nox.time.sleep_ms(1)
+                continue
+            try:
+                result: ExportResult = state.processor.export_detached_batch(batch, state.processor.export_timeout_ms, nox.time.monotonic_ns())
+                if not export_succeeded(result):
+                    state.failed_exports += min(1, 9223372036854775807 - state.failed_exports)
+            finally:
+                state.wait_lock()
+                try:
+                    state.processor.queue.complete_batch(batch)
+                    state.active_batch = None
+                finally:
+                    state.unlock()
+        # Observing the lock after closing admission waits out the last producer.
+        state.wait_lock()
+        state.unlock()
+        elapsed: int = nox.time.monotonic_ns() - state.shutdown_started
+        remaining_ns: int = state.processor.shutdown_timeout_ms * 1000000 - elapsed
+        return state.processor.shutdown_with_budget(max(0, remaining_ns // 1000000))
+    except CancelledError:
+        return ShutdownResult.Failed
+    finally:
+        nox.atomic.from_bool_handle(state.stop_handle).store(True)
+
+class WorkerBatchSpanProcessor:
+    state: SpanWorkerState
+    worker: Task[ShutdownResult]
+    joined: bool
+    released: bool
+
+    def __init__(self, state: SpanWorkerState, worker: Task[ShutdownResult]) -> None:
+        self.state = state
+        self.worker = worker
+        self.joined = False
+        self.released = False
+
+    def on_end(self, snapshot: SpanSnapshot) -> SpanQueueAdmission:
+        if self.released or self.state.stopping():
+            return SpanQueueAdmission.Closed
+        if not self.state.try_lock():
+            return SpanQueueAdmission.Busy
+        try:
+            if self.state.stopping():
+                return SpanQueueAdmission.Closed
+            return self.state.processor.on_end(snapshot)
+        finally:
+            self.state.unlock()
+
+    async def shutdown(self) -> ShutdownResult:
+        if self.released:
+            return ShutdownResult.AlreadyShutdown
+        if not nox.atomic.from_bool_handle(self.state.join_handle).compare_and_swap(False, True):
+            return ShutdownResult.Timeout
+        try:
+            if self.joined:
+                return ShutdownResult.AlreadyShutdown
+            if not self.state.stopping():
+                self.state.shutdown_started = nox.time.monotonic_ns()
+                nox.atomic.from_bool_handle(self.state.stop_handle).store(True)
+            if not self.worker.wait(self.state.processor.shutdown_timeout_ms):
+                return ShutdownResult.Timeout
+            self.joined = True
+            try:
+                return await self.worker
+            except CancelledError as error:
+                raise error
+            except Exception:
+                return ShutdownResult.Failed
+        finally:
+            nox.atomic.from_bool_handle(self.state.join_handle).store(False)
+
+    def release_after_join(self) -> None:
+        if self.released:
+            return
+        if not self.joined:
+            raise TelemetryError("span worker must be joined before release")
+        batch: SpanBatch | None = self.state.active_batch
+        if batch is not None:
+            self.state.processor.queue.complete_batch(batch)
+            self.state.active_batch = None
+        self.state.processor.discard_pending()
+        nox.atomic.from_int_handle(self.state.lock_handle).free()
+        nox.atomic.from_bool_handle(self.state.stop_handle).free()
+        nox.atomic.from_bool_handle(self.state.join_handle).free()
+        self.released = True
+
+def start_worker_batch_span_processor(exporter: TimedSpanBatchExporter, limits: RuntimeLimits) -> WorkerBatchSpanProcessor:
+    processor: BatchSpanProcessor = BatchSpanProcessor(exporter, SystemClock(), limits)
+    lock_handle: int = nox.atomic.new_int(0).handle
+    stop_handle: int = 0
+    join_handle: int = 0
+    try:
+        stop_handle = nox.atomic.new_bool(False).handle
+        join_handle = nox.atomic.new_bool(False).handle
+        state: SpanWorkerState = SpanWorkerState(processor, lock_handle, stop_handle, join_handle)
+        worker: Task[ShutdownResult] = spawn run_span_worker(state)
+        return WorkerBatchSpanProcessor(state, worker)
+    except Exception as error:
+        if join_handle != 0:
+            nox.atomic.from_bool_handle(join_handle).free()
+        if stop_handle != 0:
+            nox.atomic.from_bool_handle(stop_handle).free()
+        nox.atomic.from_int_handle(lock_handle).free()
+        raise error

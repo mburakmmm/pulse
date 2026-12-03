@@ -10,6 +10,7 @@ enum SpanQueueAdmission:
     Full
     Invalid
     Closed
+    Busy
 
 class QueuedSpan:
     snapshot: SpanSnapshot
