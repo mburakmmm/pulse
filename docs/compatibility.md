@@ -458,6 +458,20 @@ The full local core suite and all nine jobs in
 passed for `5198ffc5af94cbd355c3c1feaa85d6e831ce58f0`. The core jobs
 exercise the worker with QBE and LLVM on all four platforms.
 
+## Hosted worker flush evidence
+
+On NOX 2.2.126, the worker test exercises a flush across an active batch
+and queued records, concurrent admission after the barrier, overlapping
+flush calls, exporter failure and deadline expiry. The final test passed
+ten consecutive times per backend on macOS ARM64 with four configured
+workers. Scheduling reads the monotonic clock under the queue lock, so
+a new flush cannot be evaluated against an earlier clock observation.
+
+The local core suite and all nine jobs in
+[CI run #37](https://github.com/mburakmmm/pulse/actions/runs/47046061967)
+passed. Remote evidence covers `32492ceb560b4e47f4398047f1b1541d8528dd2e`
+with QBE and LLVM on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

@@ -389,6 +389,7 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [ ] Retryable/permanent/partial error modelinin processor yüzeyi.
 - [x] Worker testinde yavaş exporter, kapasite aşımı ve eşzamanlı shutdown.
 - [x] Worker flush bariyeri aktif batch ve bekleyen FIFO önekini kapsıyor. Eşzamanlı kabul edilen sonraki kayıtlar kuyrukta kalıyor.
+- [x] Worker flush [CI run #37](https://github.com/mburakmmm/pulse/actions/runs/47046061967) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [x] Worker iptali ve kaynaklar bırakıldıktan sonra kayıt girişiminin reddedilmesi.
 - [x] Worker yaşam döngüsü [CI run #35](https://github.com/mburakmmm/pulse/actions/runs/47044929644) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [ ] Diagnostics recursion testi.
