@@ -390,6 +390,7 @@ Bağımlılık: `v0.4.0`, `v0.5.0`.
 - [x] Worker testinde yavaş exporter, kapasite aşımı ve eşzamanlı shutdown.
 - [ ] Worker üzerinde concurrent flush/record testi ve flush bariyeri.
 - [x] Worker iptali ve kaynaklar bırakıldıktan sonra kayıt girişiminin reddedilmesi.
+- [x] Worker yaşam döngüsü [CI run #35](https://github.com/mburakmmm/pulse/actions/runs/47044929644) ile dört platformda QBE ve LLVM üzerinde doğrulandı.
 - [ ] Diagnostics recursion testi.
 
 Çıkış kapısı:

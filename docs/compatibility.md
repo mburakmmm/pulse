@@ -443,6 +443,21 @@ The full local core suite passed on both backends.
 passed all nine jobs for `be07fba6007e6f17b54d0314f642af78405138a1`.
 QBE and LLVM passed on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
 
+## Hosted span worker evidence
+
+The worker tests on macOS ARM64 with NOX 2.2.126 use four configured
+workers. The concurrent shutdown and cancellation cases completed ten
+consecutive runs on each backend. The tests exercise admission during a
+paused export, in-flight accounting, join timeout, cancellation cleanup
+and successful drain. The
+[async method await probe](nox-limitations.md#nox-async-002--direct-await-of-an-async-method-call-requires-a-task)
+records the required spawn-and-await call shape.
+
+The full local core suite and all nine jobs in
+[CI run #35](https://github.com/mburakmmm/pulse/actions/runs/47044929644)
+passed for `5198ffc5af94cbd355c3c1feaa85d6e831ce58f0`. The core jobs
+exercise the worker with QBE and LLVM on all four platforms.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
