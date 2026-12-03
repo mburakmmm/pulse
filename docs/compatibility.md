@@ -505,6 +505,12 @@ the bytes generated from a separate text fixture. It covers signed
 int64 values, raw IDs, high-byte and NUL preservation, and exact
 fixed-width timestamps. The clock supplies integer nanoseconds and
 the encoder preserves those values at the clock's original resolution.
+[CI #43's Linux x64 OTLP job](https://github.com/mburakmmm/pulse/actions/runs/47137302423/job/144363141160)
+verified both backends against the same independent reference.
+[CI #43](https://github.com/mburakmmm/pulse/actions/runs/47137302423)
+passed all ten jobs for `655a5f79dc0716f4abf49e998b738337620b92b1`,
+including the QBE and LLVM core suites on Linux x64, Linux ARM64,
+macOS ARM64 and Windows x64.
 
 The encoder consumes recorded snapshots. It emits one resource and
 scope envelope per exportable span in input order, preserving each
