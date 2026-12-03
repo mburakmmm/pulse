@@ -524,6 +524,12 @@ NOX toolchain, the trace fixture verifies populated and empty
 `AnyValue.bytes_value` fields, with the populated value read from a copied
 recording span. The metrics edge fixture independently verifies a binary
 histogram dimension.
+[CI #46's independent OTLP job](https://github.com/mburakmmm/pulse/actions/runs/47165374652/job/144463893920)
+verified these cases on Linux x64 with LLVM and QBE.
+[CI #46](https://github.com/mburakmmm/pulse/actions/runs/47165374652)
+passed all ten jobs for `a134815966b4c71fd9b41ccf8ada8ce5c479ee21`,
+including the LLVM and QBE core suites on Linux x64, Linux ARM64,
+macOS ARM64 and Windows x64.
 
 ### Pulse metrics request encoding
 

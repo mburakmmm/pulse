@@ -5,8 +5,8 @@
 >
 > Başlangıç tarihi: 2026-11-07  
 > Genel durum: Deneysel geliştirme  
-> Son tamamlanan sürüm: `v0.2.0` — yerel faz kapısı 2026-11-14'te geçti
-> Aktif sürüm: `v0.3.0` — Prometheus MVP
+> Son doğrulanan geliştirme fazı: Faz 7 — `v0.7.0` hedefi, 2026-12-03
+> Sıradaki geliştirme fazı: Faz 8 — `v0.8.0`, OTLP/HTTP
 
 ## 1. Takip kuralları
 
@@ -410,7 +410,7 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 - [x] Ortak bounded protobuf yazıcı ve trace eşlemesi sabitlenmiş `nox.protobuf.Writer` ile çalışıyor.
 - [x] Trace wire types, alan numaraları, nested messages ve enum değerleri bağımsız `protoc` ile doğrulandı.
 - [x] Pulse attribute modeli için `AnyValue` scalar ve array eşlemesi, tam signed int64 dahil.
-- [x] Immutable `AttributeValue.Bytes` değerleri `AnyValue.bytes_value` olarak yazılıyor. Boş bayt dizisi, NUL ve yüksek baytlar bağımsız fixture’larla doğrulandı.
+- [x] Immutable `AttributeValue.Bytes` değerleri `AnyValue.bytes_value` olarak yazılıyor. Boş bayt dizisi, NUL ve yüksek baytlar bağımsız fixture’larla doğrulandı. [CI #46 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47165374652/job/144463893920)
 - [x] Trace/span/parent ID’leri protobuf’da ham bayt olarak yazılıyor.
 - [x] ResourceSpans/ScopeSpans/Span eşlemesi.
 - [x] Span events, links, status, flags, dropped counts ve timestamps.
@@ -429,6 +429,7 @@ Bağımlılık: `v0.2.0`, `v0.4.0`, sabitlenmiş standards matrix.
 - [x] Bağımsız decoder Pulse trace ve metrik çıktılarını golden fixture’larla eşleştiriyor.
 - [x] Trace ve metrik fixture’ları 64 bit tamsayı, timestamp ve ham ID değerlerinin korunduğunu doğruluyor.
 - [x] Fixture’lar pinned şemadan temiz checkout’ta yeniden üretilip okunuyor. [CI #41 OTLP doğrulaması](https://github.com/mburakmmm/pulse/actions/runs/47132250232/job/144344897661)
+- [x] Faz 7 kapanışında dört platformda QBE ve LLVM ile çekirdek testleri ve bağımsız OTLP kapısı geçti. [CI #46](https://github.com/mburakmmm/pulse/actions/runs/47165374652)
 
 ### `v0.8.0` — Faz 8: OTLP/HTTP exporters
 
@@ -667,7 +668,7 @@ Bu liste her PR/commit için uygulanır:
 | L | Disabled mode side-effect free | `v0.1.0` | `[x]` |
 | M | Malformed baggage bounded/safe | `v0.5.0` | `[x]` |
 | N | Partial OTLP success truthful | `v0.8.0` | `[ ]` |
-| O | Resource/scope fidelity round-trip | `v0.7.0` | `[ ]` |
+| O | Resource/scope fidelity round-trip | `v0.7.0` | `[x]` Trace ve metrik fixture’larında Resource değeri, scope kimliği ve schema URL korundu. |
 
 ## 8. Bilinçli olarak ertelenen/kapsam dışı işler
 
@@ -818,3 +819,10 @@ Commit/tag:
 - [x] Tam bayt karşılaştırmasının ortaya çıkardığı signed zero seri anahtarı uyumsuzluğu skaler float ve float dizileri için düzeltildi.
 - [x] Yerel çekirdek testleri ve yetenek denetimleri macOS ARM64 üzerinde QBE ve LLVM ile geçti.
 - [x] [CI run #27](https://github.com/mburakmmm/pulse/actions/runs/46459120337) ile dört platform ve dokuz iş doğrulandı.
+
+### `v0.7.0` / Faz 7
+
+- Geliştirme kapısı 2026-12-03’te geçti. Trace ve kümülatif metrik encoder’ları OTLP v1.11.1 şemasına göre doğrulandı.
+- [CI #46](https://github.com/mburakmmm/pulse/actions/runs/47165374652) için doğrulanan commit `a134815966b4c71fd9b41ccf8ada8ce5c479ee21`. Dört platformun çekirdek paketleri dahil 10 iş geçti.
+- `scripts/run-otlp-conformance.sh` sabit NOX 2.2.126 ile QBE ve LLVM çıktısını bağımsız `protoc 36.2` fixture’larıyla karşılaştırdı. Yanlış encoder yapılandırması, hassas özniteliklerin filtrelenmesi ve tam yük sınırı regresyonları doğrulandı.
+- Histogram kovaları geçerli unpacked protobuf alanları kullanıyor. HTTP aktarımı ve gerçek Collector doğrulaması Faz 8’de. Bu kayıt geliştirme kapısını belgeliyor. Paket manifesti `0.2.0`.
