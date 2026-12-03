@@ -295,6 +295,14 @@ checks the queue periodically. `on_end` attempts the queue lock once and
 returns `Busy` on contention. Export happens after releasing that lock.
 The active batch stays charged to the queue until its lease is released.
 
+`force_flush()` captures the active batch and queued FIFO prefix under
+the queue lock. The worker bypasses the scheduled delay for that prefix
+and caps new attempts by the remaining flush budget. Later arrivals
+keep their normal scheduling. One flush owns the barrier at a time.
+An overlapping flush returns `Timeout`. A failed attempt within the
+prefix yields `Failed`. A timeout leaves unattempted records queued and
+allows an already active export to finish.
+
 Call `await (spawn processor.shutdown())` to close admission and wait for
 the worker. Concurrent shutdown calls return `Timeout` while another
 caller owns the join. A wait timeout leaves the worker and its resources
@@ -305,7 +313,7 @@ After the worker and all calling tasks have finished, call
 `release_after_join()` to release the private atomics. The method rejects
 release before the worker finishes. The caller owns the exporter and its
 cleanup. The worker path uses a hosted scheduler with multiple workers.
-The caller-driven processor provides explicit polling and flush barriers
-for single-owner applications.
+The caller-driven processor provides explicit polling for single-owner
+applications.
 
 See the [pinned W3C Baggage Candidate Recommendation Snapshot](https://www.w3.org/TR/2024/CR-baggage-20240530/).

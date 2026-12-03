@@ -3,11 +3,49 @@ import nox.tasks
 import nox.time
 from api.tracing import SpanSnapshot
 from core.clock import SystemClock
-from core.errors import ExportResult, ShutdownResult, TelemetryError, export_succeeded
+from core.errors import ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
 from core.limits import RuntimeLimits
 from exporters.interface import TimedSpanBatchExporter
 from runtime.span_queue import SpanBatch, SpanQueueAdmission
 from tracing.batch_processor import BatchSpanProcessor
+
+class WorkerFlush:
+    remaining: int
+    started: int
+    budget_ns: int
+    failed: bool
+    outcome: FlushResult | None
+
+    def __init__(self, remaining: int, started: int, budget_ns: int) -> None:
+        self.remaining = remaining
+        self.started = started
+        self.budget_ns = budget_ns
+        self.failed = False
+        self.outcome = None
+
+    def remaining_ms(self, now: int) -> int:
+        return (self.budget_ns - (now - self.started)) // 1000000
+
+    def pending(self, now: int) -> bool:
+        if self.outcome is not None:
+            return False
+        if now < self.started:
+            self.outcome = FlushResult.Failed
+            return False
+        if now - self.started >= self.budget_ns:
+            self.outcome = FlushResult.Timeout
+            return False
+        return True
+
+class WorkerDispatch:
+    batch: SpanBatch
+    started: int
+    timeout_ms: int
+
+    def __init__(self, batch: SpanBatch, started: int, timeout_ms: int) -> None:
+        self.batch = batch
+        self.started = started
+        self.timeout_ms = timeout_ms
 
 class SpanWorkerState:
     processor: BatchSpanProcessor
@@ -17,6 +55,7 @@ class SpanWorkerState:
     shutdown_started: int
     failed_exports: int
     active_batch: SpanBatch | None
+    flush: WorkerFlush | None
 
     def __init__(self, processor: BatchSpanProcessor, lock_handle: int, stop_handle: int, join_handle: int) -> None:
         self.processor = processor
@@ -26,6 +65,7 @@ class SpanWorkerState:
         self.shutdown_started = 0
         self.failed_exports = 0
         self.active_batch = None
+        self.flush = None
 
     def stopping(self) -> bool:
         return nox.atomic.from_bool_handle(self.stop_handle).load()
@@ -40,7 +80,7 @@ class SpanWorkerState:
         while not self.try_lock():
             nox.time.sleep_ms(1)
 
-    def take_ready_batch(self, now: int) -> SpanBatch | None:
+    def take_ready_batch(self, now: int) -> WorkerDispatch | None:
         if not self.try_lock():
             return None
         try:
@@ -49,11 +89,47 @@ class SpanWorkerState:
             oldest: int | None = self.processor.queue.oldest_enqueue_ns()
             if oldest is None or now < oldest:
                 return None
-            if self.processor.queue.queued_records() < self.processor.queue.max_batch_records and now - oldest < self.processor.scheduled_delay_ns:
+            flush: WorkerFlush | None = self.flush
+            limit: int = self.processor.queue.max_batch_records
+            if flush is not None and flush.pending(now):
+                limit = min(limit, flush.remaining)
+            elif self.processor.queue.queued_records() < limit and now - oldest < self.processor.scheduled_delay_ns:
                 return None
-            batch: SpanBatch | None = self.processor.queue.take_batch()
+            batch: SpanBatch | None = self.processor.queue.take_batch(limit)
+            if batch is None:
+                return None
+            started: int = nox.time.monotonic_ns()
+            timeout: int = self.processor.export_timeout_ms
+            if flush is not None and flush.outcome is None:
+                if not flush.pending(started):
+                    self.processor.queue.restore_batch(batch)
+                    return None
+                timeout = min(timeout, flush.remaining_ms(started))
+                if timeout <= 0:
+                    flush.outcome = FlushResult.Timeout
+                    self.processor.queue.restore_batch(batch)
+                    return None
             self.active_batch = batch
-            return batch
+            return WorkerDispatch(batch, started, timeout)
+        finally:
+            self.unlock()
+
+    def finish_batch(self, batch: SpanBatch, count: int, succeeded: bool) -> None:
+        self.wait_lock()
+        try:
+            self.processor.queue.complete_batch(batch)
+            self.active_batch = None
+            flush: WorkerFlush | None = self.flush
+            if flush is None or not flush.pending(nox.time.monotonic_ns()):
+                return
+            flush.remaining -= count
+            if not succeeded:
+                flush.failed = True
+            if flush.remaining == 0:
+                if flush.failed:
+                    flush.outcome = FlushResult.Failed
+                else:
+                    flush.outcome = FlushResult.Success
         finally:
             self.unlock()
 
@@ -61,21 +137,20 @@ async def run_span_worker(state: SpanWorkerState) -> ShutdownResult:
     try:
         while not state.stopping():
             nox.tasks.checkpoint()
-            batch: SpanBatch | None = state.take_ready_batch(nox.time.monotonic_ns())
-            if batch is None:
+            dispatch: WorkerDispatch | None = state.take_ready_batch(nox.time.monotonic_ns())
+            if dispatch is None:
                 nox.time.sleep_ms(1)
                 continue
+            batch: SpanBatch = dispatch.batch
+            count: int = len(batch.spans)
+            succeeded: bool = False
             try:
-                result: ExportResult = state.processor.export_detached_batch(batch, state.processor.export_timeout_ms, nox.time.monotonic_ns())
-                if not export_succeeded(result):
+                result: ExportResult = state.processor.export_detached_batch(batch, dispatch.timeout_ms, dispatch.started)
+                succeeded = export_succeeded(result)
+                if not succeeded:
                     state.failed_exports += min(1, 9223372036854775807 - state.failed_exports)
             finally:
-                state.wait_lock()
-                try:
-                    state.processor.queue.complete_batch(batch)
-                    state.active_batch = None
-                finally:
-                    state.unlock()
+                state.finish_batch(batch, count, succeeded)
         # Observing the lock after closing admission waits out the last producer.
         state.wait_lock()
         state.unlock()
@@ -111,6 +186,47 @@ class WorkerBatchSpanProcessor:
         finally:
             self.state.unlock()
 
+    def force_flush(self) -> FlushResult:
+        if self.released or self.state.stopping():
+            return FlushResult.Shutdown
+        started: int = nox.time.monotonic_ns()
+        budget_ns: int = self.state.processor.flush_timeout_ms * 1000000
+        while not self.state.try_lock():
+            if nox.time.monotonic_ns() - started >= budget_ns:
+                return FlushResult.Timeout
+            nox.tasks.checkpoint()
+            nox.time.sleep_ms(1)
+        request: WorkerFlush = WorkerFlush(0, started, budget_ns)
+        try:
+            if self.state.stopping():
+                return FlushResult.Shutdown
+            now: int = nox.time.monotonic_ns()
+            active: WorkerFlush | None = self.state.flush
+            if active is not None and active.pending(now):
+                return FlushResult.Timeout
+            request.remaining = self.state.processor.queue.queued_records() + self.state.processor.queue.leased_records
+            if request.remaining == 0:
+                return FlushResult.Success
+            if not request.pending(now):
+                return FlushResult.Timeout
+            self.state.flush = request
+        finally:
+            self.state.unlock()
+        while not self.state.stopping():
+            if self.state.try_lock():
+                try:
+                    request.pending(nox.time.monotonic_ns())
+                    outcome: FlushResult | None = request.outcome
+                    if outcome is not None:
+                        return outcome
+                finally:
+                    self.state.unlock()
+            if nox.time.monotonic_ns() - started >= budget_ns:
+                return FlushResult.Timeout
+            nox.tasks.checkpoint()
+            nox.time.sleep_ms(1)
+        return FlushResult.Shutdown
+
     async def shutdown(self) -> ShutdownResult:
         if self.released:
             return ShutdownResult.AlreadyShutdown
@@ -143,6 +259,7 @@ class WorkerBatchSpanProcessor:
         if batch is not None:
             self.state.processor.queue.complete_batch(batch)
             self.state.active_batch = None
+        self.state.flush = None
         self.state.processor.discard_pending()
         nox.atomic.from_int_handle(self.state.lock_handle).free()
         nox.atomic.from_bool_handle(self.state.stop_handle).free()

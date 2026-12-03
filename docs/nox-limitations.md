@@ -466,6 +466,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 6 — caller-driven batch export | No new NOX limitation observed | `batch_span_processor_test.nox` checks scheduled export, timeout and cancellation on QBE and LLVM |
 | Phase 6 — batch flush and shutdown | No new NOX limitation observed | Two-backend FIFO barrier, handoff timeout, cancellation and repeated shutdown tests |
 | Phase 6 — batch worker lifecycle | `NOX-ASYNC-002` on 2.2.126 | Direct-await checker probe and hosted worker concurrency test |
+| Phase 6 — worker flush barrier | No new NOX limitation observed | Four-worker FIFO barrier and timeout tests on QBE and LLVM |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

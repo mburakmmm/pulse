@@ -6,12 +6,19 @@ from nox.atomic import AtomicBool, AtomicInt
 from api.context import empty_context
 from api.tracing import Span, SpanSnapshot, Tracer
 from core.clock import TestClock
-from core.errors import ExportResult, ShutdownResult, TelemetryError
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError
 from core.ids import SequenceIdGenerator
 from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
 from runtime.span_queue import SpanQueueAdmission
 from tracing.provider import RecordingTracerProvider
 from tracing.worker_batch_processor import WorkerBatchSpanProcessor, start_worker_batch_span_processor
+
+async def flush_worker(processor: WorkerBatchSpanProcessor) -> FlushResult:
+    return processor.force_flush()
+
+class RejectingExporter:
+    def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
+        return ExportResult.Failure(ErrorKind.Unavailable, "unavailable")
 
 class PausedExporter:
     entered: int
@@ -61,7 +68,7 @@ async def exercise() -> None:
     tracer: Tracer = RecordingTracerProvider(clock, SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("worker", None, None)
     snapshot: SpanSnapshot = make_span(tracer, "first")
     second: SpanSnapshot = make_span(tracer, "second")
-    processor: WorkerBatchSpanProcessor = start_worker_batch_span_processor(PausedExporter(entered.handle, resume.handle, calls.handle), RuntimeLimits(2, 8192, 1, 4096, 1, 5000, 1000, 25, 0, 25))
+    processor: WorkerBatchSpanProcessor = start_worker_batch_span_processor(PausedExporter(entered.handle, resume.handle, calls.handle), RuntimeLimits(2, 8192, 1, 4096, 1, 5000, 25, 25, 0, 25))
     nox.test.assert_true(admit(processor, snapshot) == SpanQueueAdmission.Accepted, "admit first record")
     started: int = nox.time.monotonic_ns()
     while not entered.load():
@@ -70,6 +77,8 @@ async def exercise() -> None:
         nox.time.sleep_ms(1)
     nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Accepted, "admission is available during exporter call")
     nox.test.assert_true(processor.on_end(second) == SpanQueueAdmission.Full, "in-flight record consumes capacity")
+    nox.test.assert_true(processor.force_flush() == FlushResult.Timeout, "paused export times out the flush")
+    nox.test.assert_eq_int(calls.load(), 1, "timed-out flush starts no additional batch")
     first_shutdown: Task[ShutdownResult] = spawn processor.shutdown()
     second_shutdown: Task[ShutdownResult] = spawn processor.shutdown()
     nox.test.assert_true(await first_shutdown == ShutdownResult.Timeout, "first shutdown times out while exporter is paused")
@@ -121,6 +130,49 @@ async def exercise() -> None:
     nox.test.assert_true(await spawn regular.shutdown() == ShutdownResult.Success, "worker drains the partial batch within its deadline")
     nox.test.assert_eq_int(calls.load(), 1, "shutdown exports the pending record exactly once")
     regular.release_after_join()
+
+    entered.store(False)
+    resume.store(False)
+    calls.store(0)
+    barrier: WorkerBatchSpanProcessor = start_worker_batch_span_processor(PausedExporter(entered.handle, resume.handle, calls.handle), RuntimeLimits(6, 8192, 2, 4096, 5000, 5000, 2000, 1000, 0, 1000))
+    nox.test.assert_true(admit(barrier, snapshot) == SpanQueueAdmission.Accepted, "first active record")
+    nox.test.assert_true(admit(barrier, second) == SpanQueueAdmission.Accepted, "second active record")
+    started = nox.time.monotonic_ns()
+    while not entered.load():
+        if nox.time.monotonic_ns() - started >= 2000000000:
+            raise TelemetryError("barrier worker did not reach exporter")
+        nox.time.sleep_ms(1)
+    nox.test.assert_true(admit(barrier, snapshot) == SpanQueueAdmission.Accepted, "queued before the barrier")
+    flush: Task[FlushResult] = spawn flush_worker(barrier)
+    published: bool = False
+    while not published:
+        if barrier.state.try_lock():
+            published = barrier.state.flush is not None
+            barrier.state.unlock()
+        if nox.time.monotonic_ns() - started >= 2000000000:
+            raise TelemetryError("flush barrier was not published")
+        nox.time.sleep_ms(1)
+    nox.test.assert_true(admit(barrier, second) == SpanQueueAdmission.Accepted, "concurrent admission follows the barrier")
+    nox.test.assert_true(barrier.force_flush() == FlushResult.Timeout, "an active flush keeps ownership of its barrier")
+    resume.store(True)
+    nox.test.assert_true(await flush == FlushResult.Success, "flush covers the active and pending prefix")
+    nox.test.assert_eq_int(calls.load(), 2, "worker sent the active batch and the exact remaining prefix")
+    barrier.state.wait_lock()
+    try:
+        nox.test.assert_eq_int(barrier.state.processor.queue.queued_records(), 1, "later admission remains queued")
+    finally:
+        barrier.state.unlock()
+    nox.test.assert_true(barrier.force_flush() == FlushResult.Success, "next flush drains the later record")
+    nox.test.assert_eq_int(calls.load(), 3, "later record reaches exporter exactly once")
+    nox.test.assert_true(await spawn barrier.shutdown() == ShutdownResult.Success, "worker shuts down after both flushes")
+    barrier.release_after_join()
+
+    rejecting: WorkerBatchSpanProcessor = start_worker_batch_span_processor(RejectingExporter(), RuntimeLimits(4, 8192, 2, 4096, 5000, 1000, 1000, 1000, 0, 1000))
+    nox.test.assert_true(admit(rejecting, snapshot) == SpanQueueAdmission.Accepted, "queue a record for the failing exporter")
+    nox.test.assert_true(rejecting.force_flush() == FlushResult.Failed, "a failed batch prevents flush success")
+    nox.test.assert_true(rejecting.force_flush() == FlushResult.Success, "idle flush is idempotent")
+    nox.test.assert_true(await spawn rejecting.shutdown() == ShutdownResult.Success, "worker joins after failed flush")
+    rejecting.release_after_join()
 
     entered.free()
     resume.free()

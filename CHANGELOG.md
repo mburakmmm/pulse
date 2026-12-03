@@ -33,6 +33,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   The lifecycle result enums now include `Failed` for export failures.
 - Add opt-in hosted batch export with bounded admission, export outside the
   queue lock, deadline-aware shutdown and explicit release after join.
+- Add a bounded worker flush barrier covering active and queued spans
+  admitted before the barrier.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.
