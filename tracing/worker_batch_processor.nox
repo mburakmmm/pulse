@@ -80,12 +80,13 @@ class SpanWorkerState:
         while not self.try_lock():
             nox.time.sleep_ms(1)
 
-    def take_ready_batch(self, now: int) -> WorkerDispatch | None:
+    def take_ready_batch(self) -> WorkerDispatch | None:
         if not self.try_lock():
             return None
         try:
             if self.stopping():
                 return None
+            now: int = nox.time.monotonic_ns()
             oldest: int | None = self.processor.queue.oldest_enqueue_ns()
             if oldest is None or now < oldest:
                 return None
@@ -137,7 +138,7 @@ async def run_span_worker(state: SpanWorkerState) -> ShutdownResult:
     try:
         while not state.stopping():
             nox.tasks.checkpoint()
-            dispatch: WorkerDispatch | None = state.take_ready_batch(nox.time.monotonic_ns())
+            dispatch: WorkerDispatch | None = state.take_ready_batch()
             if dispatch is None:
                 nox.time.sleep_ms(1)
                 continue
