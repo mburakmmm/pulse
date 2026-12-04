@@ -41,7 +41,47 @@ class CapabilityHandler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def _otlp_stream(
+        self, status: int, length: int, parts: tuple[tuple[bytes, float], ...], encoding: str | None = None
+    ) -> None:
+        self._read_body()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/x-protobuf")
+        self.send_header("Content-Length", str(length))
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+        self.end_headers()
+        for part, delay in parts:
+            if delay:
+                time.sleep(delay)
+            try:
+                self.wfile.write(part)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+
     def do_POST(self) -> None:
+        if self.path == "/otlp-fragmented":
+            self._otlp_stream(200, 9, ((b"\x12\x02\x00\xff\x0a\x03", 0), (b"\x08\x80", 0.03), (b"\x01", 0.03)))
+            return
+        if self.path == "/otlp-exact-limit":
+            # An unknown length-delimited protobuf field occupying 64 KiB.
+            body = b"\x12\xfc\xff\x03" + b"\xff" * 65532
+            self._otlp_stream(200, len(body), ((body, 0),))
+            return
+        if self.path == "/otlp-oversized":
+            self._otlp_stream(200, 131072, ((b"A" * 65537, 0), (b"A" * 65535, 2)))
+            return
+        if self.path == "/otlp-oversized-gzip":
+            body = gzip.compress(b"A" * 65537)
+            self._otlp_stream(200, len(body), ((body, 0),), "gzip")
+            return
+        if self.path == "/otlp-trickle":
+            self._otlp_stream(200, 60, ((b"\x10", 0.0),) + ((b"\x01", 0.035), (b"\x10", 0.035)) * 29 + ((b"\x01", 0.035),))
+            return
+        if self.path == "/otlp-slow-error":
+            self._otlp_stream(503, 1, ((b"A", 2),))
+            return
         if self.path in ("/v1/traces", "/v1/metrics"):
             signal = self.path.rsplit("/", 1)[1]
             expected = Path(__file__).resolve().parents[2] / "fixtures" / "otlp" / f"{signal}.pb"

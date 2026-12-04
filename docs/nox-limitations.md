@@ -164,6 +164,20 @@ design boundaries.
 - Status: `CLOSED` in NOX `2.1.30`; re-verified on `2.1.64`.
 - Result: it returns one zero byte; length-prefixed `str` remains byte-exact.
 
+### NOX-STR-003 — `nox.strings.join` loses binary fidelity across NUL
+
+- Status: `OPEN-UPSTREAM`. The fragmented OTLP loopback response was
+  rejected as invalid protobuf when Pulse assembled chunks with
+  `nox.strings.join` on NOX 2.2.126 LLVM.
+- Source evidence: the join implementation in
+  `runtime/stdlib_shims/strings.zig` mixes C-string sizing and
+  length-prefixed NOX strings. The relevant source is identical at the
+  2.2.126 pin and the installed 2.2.174 source commit.
+- Pulse behavior: copy stream chunks by byte and build the response
+  with `nox.bytes.str_from_list`. The loopback probe now accepts the
+  fragmented binary response and returns its rejection count on LLVM
+  and QBE.
+
 ### NOX-CAP-PROTOBUF-001 — No public protobuf encoder/decoder
 
 - Status: `CLOSED` in NOX `2.1.18`; re-verified on `2.1.64`.
@@ -425,9 +439,8 @@ design boundaries.
   The restriction describes `request`; the public API also offers
   `stream` and `stream_upload` for chunked I/O.
 - Phase 8 evidence on NOX 2.2.126: the public `request` signature has
-  no caller-provided response byte cap. Pulse checks its decoder limit
-  after the complete buffered response returns. Pre-buffer response
-  containment remains open.
+  no caller-provided response byte cap. Pulse uses `stream` to bound
+  response-body reads and closes the stream on every exit.
 - `HttpTimeoutError` and `HttpCapabilityError` are typed. The stdlib's
   `_finish_request` dispatch maps other network failures to generic
   `HttpError`. Pulse sanitizes these failures and classifies them as
@@ -436,9 +449,11 @@ design boundaries.
   (`06b7aa59ddd21cedb9cd1602828bfca084f1fedd`) has the same `nox/http.nox`
   bytes as the 2.2.126 pin (SHA-256
   `be14a7e54c5e388ab42c034c0068c28b395771677ecd31a3506fb06d2b30630e`).
-  The streaming API can bound individual response reads. Its timeout
-  applies to each operation, so a complete-request deadline needs a
-  separate design and test.
+  The streaming timeout applies separately to open and each read. The
+  2.2.126 implementation arms the watchdog for each command. Pulse
+  reserves half the total budget per operation and checks the remaining
+  budget before every read. Tests cover a receiver that continues
+  sending fragments while the total budget elapses.
 
 ### NOX-HTTP-004 — Public HTTP server bind address was not configurable
 
@@ -506,6 +521,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 7 — OTLP metrics encoding | `NOX-CAP-PROTOBUF-002` on 2.2.126 | Checker probe and packed-reference decode comparison on QBE and LLVM |
 | Phase 7 — OTLP binary attributes and encoder configuration | No new NOX limitation observed | Public byte indexing smoke probe and independent trace and metrics decode on QBE and LLVM |
 | Phase 8 — OTLP/HTTP transport | `NOX-HTTP-001` on 2.2.126 | Public request signature, typed error mapping and two-backend loopback audit |
+| Phase 8 — bounded OTLP/HTTP response reads | `NOX-HTTP-001` and `NOX-STR-003` on 2.2.126 | Chunked read cap and operation timeout reserve verified with fragmented, oversized and slowly delivered loopback responses |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

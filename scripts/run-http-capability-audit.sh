@@ -76,4 +76,4 @@ fi
 
 tls_port="$(<"$tls_port_file")"
 PULSE_HTTP_BASE_URL="http://127.0.0.1:$port" PULSE_HTTPS_SELF_SIGNED_URL="https://127.0.0.1:$tls_port" "$noxc_bin" run --backend "$backend" tests/capability/http_client_probe.nox
-printf 'pulse HTTP capability audit: backend=%s binary=pass headers=pass redirect=pass status=pass gzip=pass timeout=pass tls-untrusted-rejection=pass unsupported-method=pass get-body-validation=pass otlp-traces=pass otlp-metrics=pass otlp-redirect=reject otlp-timeout=pass otlp-untrusted-tls=reject\n' "$backend"
+printf 'pulse HTTP capability audit: backend=%s binary=pass headers=pass redirect=pass status=pass gzip=pass timeout=pass tls-untrusted-rejection=pass unsupported-method=pass get-body-validation=pass otlp-traces=pass otlp-metrics=pass otlp-redirect=reject otlp-timeout=pass otlp-untrusted-tls=reject otlp-response-limit=pass otlp-fragmented=pass otlp-trickle=timeout otlp-slow-error=classified\n' "$backend"

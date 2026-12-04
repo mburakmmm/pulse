@@ -40,12 +40,19 @@ HTTPS uses NOX certificate verification. Plain HTTP requires explicit
 opt-in, and a redirect is a permanent export failure. Applications own
 trusted endpoint configuration and destination IP validation.
 
-The client sends one request per attempt, within the smaller of the
-configured timeout and caller budget. HTTP 429, 502, 503 and 504 are
-retryable. Partial success reports the rejected count and omits server
-text. The 64 KiB response decoder limit applies after the public NOX
-buffered request returns. Exporter lifecycle, authentication headers,
-Retry-After and live Collector conformance remain open.
+The client uses the smaller of the configured timeout and caller budget.
+The NOX stream reserves half this budget per operation. Pulse checks the
+monotonic clock before every read and stops starting reads when the time
+left cannot cover a full stream operation. This can end an attempt
+before the caller's budget expires. The transport requires at least 2 ms.
+
+The built-in transport reads responses in chunks up to 8 KiB. Its
+configurable limit on decoded response bodies defaults to 64 KiB. At
+the limit it reads one extra byte to distinguish EOF from overflow.
+Rejected status and media type responses are classified from the headers.
+HTTP 429, 502, 503 and 504 are retryable. Partial success reports the
+rejected count and omits server text. Exporter lifecycle, authentication
+headers, Retry-After and live Collector conformance remain open.
 
 ## Trace exporter contract
 

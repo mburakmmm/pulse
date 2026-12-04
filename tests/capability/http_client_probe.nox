@@ -3,6 +3,7 @@ import nox.fs
 import nox.os
 import nox.strings
 import nox.test
+import nox.time
 from nox.http import HttpError, HttpResponse, HttpTimeoutError
 from core.errors import ErrorKind, ExportResult, export_succeeded
 from otlp.config import OtlpSignal
@@ -14,6 +15,16 @@ def header_value(headers: dict[str, str], wanted: str) -> str:
         if name.lower() == normalized:
             return headers[name]
     return ""
+
+def expect_otlp_failure(result: ExportResult, expected: ErrorKind, scenario: str) -> None:
+    match result:
+        case ExportResult.Failure(kind, message):
+            if kind != expected:
+                print(scenario + ": " + message)
+            nox.test.assert_true(kind == expected, "OTLP failure has the expected classification")
+        case _:
+            print(scenario + ": no failure returned")
+            nox.test.assert_true(False, "expected OTLP transport failure")
 
 base_url: str = nox.os.getenv("PULSE_HTTP_BASE_URL")
 self_signed_url: str = nox.os.getenv("PULSE_HTTPS_SELF_SIGNED_URL")
@@ -80,18 +91,41 @@ nox.test.assert_true(export_succeeded(otlp_traces.send(trace_request, 1000)), "r
 nox.test.assert_true(export_succeeded(otlp_metrics.send(nox.fs.read_to_string("fixtures/otlp/metrics.pb"), 1000)), "real metric route receives exact protobuf bytes")
 
 otlp_redirect: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-redirect", otlp_transport, 65536, 1000, True)
-match otlp_redirect.send(trace_request, 1000):
-    case ExportResult.Failure(ErrorKind.Permanent, _):
-        nox.test.assert_true(True, "redirect was rejected")
-    case _:
-        nox.test.assert_true(False, "redirect must not send to the target")
+expect_otlp_failure(otlp_redirect.send(trace_request, 1000), ErrorKind.Permanent, "redirect")
 
 otlp_slow: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-slow", otlp_transport, 65536, 1000, True)
-match otlp_slow.send(trace_request, 25):
-    case ExportResult.Failure(ErrorKind.Timeout, _):
-        nox.test.assert_true(True, "slow loopback request timed out")
+expect_otlp_failure(otlp_slow.send(trace_request, 50), ErrorKind.Timeout, "slow headers")
+
+otlp_fragmented: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-fragmented", otlp_transport, 65536, 1000, True)
+match otlp_fragmented.send(trace_request, 1000):
+    case ExportResult.Partial(rejected, _):
+        nox.test.assert_eq_int(rejected, 128, "fragmented protobuf keeps high bytes and varint order")
+    case ExportResult.Failure(_, message):
+        print("fragmented protobuf: " + message)
+        nox.test.assert_true(False, "fragmented partial response must preserve rejection count")
     case _:
-        nox.test.assert_true(False, "request deadline must reach the real transport")
+        nox.test.assert_true(False, "fragmented partial response must preserve rejection count")
+
+small_transport: NoxOtlpHttpTransport = NoxOtlpHttpTransport(4)
+otlp_small: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-fragmented", small_transport, 65536, 1000, True)
+expect_otlp_failure(otlp_small.send(trace_request, 1000), ErrorKind.LimitExceeded, "configured response limit")
+
+otlp_exact: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-exact-limit", otlp_transport, 65536, 1000, True)
+nox.test.assert_true(export_succeeded(otlp_exact.send(trace_request, 1000)), "a response at the byte limit is accepted")
+
+otlp_oversized: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-oversized", otlp_transport, 65536, 1000, True)
+expect_otlp_failure(otlp_oversized.send(trace_request, 1000), ErrorKind.LimitExceeded, "oversized response")
+otlp_oversized_gzip: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-oversized-gzip", otlp_transport, 65536, 1000, True)
+expect_otlp_failure(otlp_oversized_gzip.send(trace_request, 1000), ErrorKind.LimitExceeded, "oversized decoded response")
+
+otlp_trickle: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-trickle", otlp_transport, 65536, 1000, True)
+started: int = nox.time.monotonic_ns()
+expect_otlp_failure(otlp_trickle.send(trace_request, 220), ErrorKind.Timeout, "trickle response")
+nox.test.assert_true(nox.time.monotonic_ns() - started < 1200000000, "delivering chunks cannot renew the complete request budget")
+
+otlp_slow_error: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-slow-error", otlp_transport, 65536, 1000, True)
+expect_otlp_failure(otlp_slow_error.send(trace_request, 1000), ErrorKind.Unavailable, "slow HTTP error body")
+nox.test.assert_true(export_succeeded(otlp_traces.send(trace_request, 1000)), "a subsequent stream succeeds after early closes")
 
 otlp_tls: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, self_signed_url, None, otlp_transport, 65536, 1000)
 nox.test.assert_true(not export_succeeded(otlp_tls.send(trace_request, 1000)), "OTLP transport rejects untrusted TLS")

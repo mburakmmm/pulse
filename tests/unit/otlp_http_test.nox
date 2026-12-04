@@ -4,7 +4,7 @@ import nox.test
 from nox.http import HttpError, HttpResponse, HttpTimeoutError
 from core.errors import ErrorKind, ExportResult, TelemetryError, export_retryable, export_succeeded
 from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
-from otlp.http_transport import OtlpHttpClient, classify_response, signal_endpoint
+from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient, classify_response, signal_endpoint
 
 class FakeTransport:
     calls: int
@@ -52,6 +52,14 @@ def assert_invalid_endpoint(value: str) -> None:
 
 for endpoint in ["http://collector", "https://", "https://@collector", "https://secret@collector", "https://collector:65536", "https://collector/?token=secret", "https://collector/#", "https://collector\\blocked", "https://collector\r\n"]:
     assert_invalid_endpoint(endpoint)
+
+for cap in [0, 65537]:
+    invalid_cap: bool = False
+    try:
+        NoxOtlpHttpTransport(cap)
+    except TelemetryError:
+        invalid_cap = True
+    nox.test.assert_true(invalid_cap, "out-of-range response cap is rejected")
 
 nox.test.assert_eq_str(signal_endpoint(OtlpSignal.Traces, "https://collector/prefix///", None, False), "https://collector/prefix/v1/traces", "trace suffix is appended to the base path")
 nox.test.assert_eq_str(signal_endpoint(OtlpSignal.Metrics, "https://[::1]:4318", None, False), "https://[::1]:4318/v1/metrics", "IPv6 endpoint retains its authority")

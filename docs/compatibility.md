@@ -570,10 +570,14 @@ The live HTTP audit passed on Linux x64, Linux ARM64 and macOS ARM64.
 The injected transport tests passed on those platforms and Windows x64
 as part of the QBE and LLVM core suites.
 
-## Remaining audit work
+On pinned NOX 2.2.126, the streaming transport accepts an exact 64 KiB
+response and rejects the next byte before the receiver finishes sending
+the body. The same cap applies after gzip decoding. A real fragmented
+response preserves NUL and high bytes through explicit byte assembly. A
+slow body cannot renew the original read budget, and slow HTTP 503
+bodies are closed after classifying the headers.
 
-- OTLP/HTTP response-size containment during network reads, before the
-  NOX buffered client returns the body.
+## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
 - Real OpenTelemetry Collector integration.

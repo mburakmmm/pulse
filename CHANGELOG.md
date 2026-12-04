@@ -52,6 +52,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   request encoder can be used.
 - Add an injectable OTLP/HTTP client with signal routing, deadline and
   request bounds, redirect rejection and sanitized partial success.
+- Read OTLP/HTTP responses in bounded chunks and check elapsed time
+  before each read. Close the stream on success, rejection and timeout.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

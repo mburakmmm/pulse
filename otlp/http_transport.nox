@@ -1,22 +1,63 @@
+import nox.bytes
 import nox.http
 import nox.strings
+import nox.time
 import nox.url
-from nox.http import HttpCapabilityError, HttpError, HttpResponse, HttpTimeoutError
+from nox.http import HttpCapabilityError, HttpError, HttpResponse, HttpStream, HttpTimeoutError
 from nox.url import URL, UrlError
-from core.errors import ErrorKind, ExportResult, TelemetryError
+from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
 from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
 from otlp.http_response import decode_export_response
 from otlp.protobuf import validate_payload_limit
 
 MAX_RESPONSE_BYTES: int = 65536
+RESPONSE_CHUNK_BYTES: int = 8192
+
+class OtlpResponseLimitError(Exception):
+    pass
 
 protocol OtlpHttpTransport:
     def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
         pass
 
 class NoxOtlpHttpTransport:
+    max_response_bytes: int
+
+    def __init__(self, max_response_bytes: int = 65536) -> None:
+        if max_response_bytes <= 0 or max_response_bytes > MAX_RESPONSE_BYTES:
+            raise TelemetryError("invalid OTLP response byte limit")
+        self.max_response_bytes = max_response_bytes
+
     def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
-        return nox.http.request("POST", endpoint, payload, headers, timeout_ms)
+        if timeout_ms < 2 or timeout_ms > 2147483647:
+            raise HttpTimeoutError("OTLP stream requires a valid request budget of at least 2 ms")
+        # NOX keeps the same timeout for opening and each read. Reserve enough
+        # of the total budget for a full operation before starting another.
+        operation_ms: int = timeout_ms // 2
+        last_read_start_ns: int = (timeout_ms - operation_ms) * 1000000
+        started: int = nox.time.monotonic_ns()
+        response: HttpStream = nox.http.stream("POST", endpoint, headers, payload, operation_ms)
+        try:
+            if not export_succeeded(classify_response_head(response.status, response.headers)):
+                return HttpResponse(response.status, "", response.headers)
+            body: list[int] = []
+            remaining: int = self.max_response_bytes
+            while True:
+                elapsed: int = nox.time.monotonic_ns() - started
+                if elapsed < 0 or elapsed > last_read_start_ns:
+                    raise HttpTimeoutError("OTLP response read budget exhausted")
+                chunk: str = response.read_chunk(min(RESPONSE_CHUNK_BYTES, remaining + 1))
+                size: int = nox.strings.byte_len(chunk)
+                if size == 0:
+                    break
+                if size > remaining:
+                    raise OtlpResponseLimitError("OTLP response exceeds byte limit")
+                for index in range(size):
+                    body.append(nox.strings.byte_at(chunk, index))
+                remaining -= size
+            return HttpResponse(response.status, nox.bytes.str_from_list(body), response.headers)
+        finally:
+            response.close()
 
 def validate_endpoint(endpoint: str, allow_http: bool) -> None:
     size: int = nox.strings.byte_len(endpoint)
@@ -61,8 +102,7 @@ def signal_endpoint(signal: OtlpSignal, base_endpoint: str, full_endpoint: str |
     validate_endpoint(endpoint, allow_http)
     return endpoint
 
-def classify_response(response: HttpResponse) -> ExportResult:
-    status: int = response.status
+def classify_response_head(status: int, headers: dict[str, str]) -> ExportResult:
     if status == 429 or status == 502 or status == 503 or status == 504:
         return ExportResult.Failure(ErrorKind.Unavailable, "retryable OTLP HTTP status " + str(status))
     if status >= 300 and status <= 399:
@@ -70,13 +110,19 @@ def classify_response(response: HttpResponse) -> ExportResult:
     if status != 200:
         return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP request rejected")
     content_type_seen: bool = False
-    for name in response.headers:
+    for name in headers:
         if name.lower() == "content-type":
-            if content_type_seen or response.headers[name].strip().lower() != PROTOBUF_MEDIA_TYPE:
+            if content_type_seen or headers[name].strip().lower() != PROTOBUF_MEDIA_TYPE:
                 return ExportResult.Failure(ErrorKind.Permanent, "invalid OTLP response content type")
             content_type_seen = True
     if not content_type_seen:
         return ExportResult.Failure(ErrorKind.Permanent, "missing OTLP response content type")
+    return ExportResult.Success
+
+def classify_response(response: HttpResponse) -> ExportResult:
+    head_result: ExportResult = classify_response_head(response.status, response.headers)
+    if not export_succeeded(head_result):
+        return head_result
     return decode_export_response(response.body, MAX_RESPONSE_BYTES)
 
 class OtlpHttpClient:
@@ -106,6 +152,8 @@ class OtlpHttpClient:
             response = self.transport.post(self.endpoint, payload, {"Content-Type": PROTOBUF_MEDIA_TYPE, "Accept": PROTOBUF_MEDIA_TYPE}, min(timeout_ms, self.request_timeout_ms))
         except HttpTimeoutError:
             return ExportResult.Failure(ErrorKind.Timeout, "OTLP HTTP request timed out")
+        except OtlpResponseLimitError:
+            return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP response exceeds byte limit")
         except HttpCapabilityError:
             return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP transport is unavailable on this host")
         except HttpError:
