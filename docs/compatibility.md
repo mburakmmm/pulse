@@ -583,6 +583,21 @@ Real stream tests passed on macOS ARM64, Linux x64 and Linux ARM64.
 The injected transport and configuration tests also passed on Windows
 x64 as part of the QBE and LLVM core suites.
 
+## OTLP exporter and HTTPS header evidence
+
+Pinned NOX 2.2.126 passed the endpoint and header tests and the
+synchronous exporter tests on QBE and LLVM. The cases exercise
+case-insensitive header validation, caller and transport mutations,
+redirect rejection and sanitized failure results. The span tests run
+through the batch processor. The metric tests run through the cumulative
+reader. Both check record limits and impossible partial-success counts.
+The full local macOS ARM64 core suite passed on both backends.
+
+[CI #49](https://github.com/mburakmmm/pulse/actions/runs/47363794887)
+independently verified the protobuf fixtures and passed the Linux x64,
+Linux ARM64 and Windows x64 core suites for
+`bc463494144555322a46bb1abedadb3a080db5ca`.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
