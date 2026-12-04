@@ -606,6 +606,10 @@ visible duplicate header names. The HTTP loopback audit verified
 `Retry-After` on a real 429 response. Injected transport and clock tests
 cover the span exporter, local jitter, the remaining attempt deadline,
 and flush and shutdown behavior when the receiver delay cannot fit.
+[CI #50](https://github.com/mburakmmm/pulse/actions/runs/47366395581)
+passed all ten jobs for `4412d3089914b49fa345bffdbf5a9b88b565f92e`.
+The QBE and LLVM core suites passed on all four platforms. The live
+Retry-After audit passed on macOS ARM64, Linux ARM64 and Linux x64.
 
 ## Remaining audit work
 
