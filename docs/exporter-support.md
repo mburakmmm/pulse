@@ -37,9 +37,8 @@ bounded render error.
 The OTLP/HTTP client uses a configured endpoint. A signal-specific URL
 overrides the base URL, which otherwise gets the signal path appended.
 HTTPS uses NOX certificate verification. Plain HTTP requires explicit
-opt-in, and a redirect is a permanent export failure. Configure endpoints
-from trusted application settings. Pulse does not resolve or approve
-destination IP addresses in this transport slice.
+opt-in, and a redirect is a permanent export failure. Applications own
+trusted endpoint configuration and destination IP validation.
 
 The client sends one request per attempt, within the smaller of the
 configured timeout and caller budget. HTTP 429, 502, 503 and 504 are

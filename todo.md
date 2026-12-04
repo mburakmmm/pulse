@@ -440,7 +440,7 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] Transport abstraction ve injected fake transport.
 - [x] Base endpoint ile signal-specific endpoint precedence.
 - [x] `/v1/traces` ve `/v1/metrics` routing.
-- [x] `application/x-protobuf` gövdeleri iki sinyalde gerçek loopback aktarımında bayt bayt doğrulandı.
+- [x] `application/x-protobuf` gövdeleri iki sinyalde gerçek loopback aktarımında bayt bayt doğrulandı. [CI #47](https://github.com/mburakmmm/pulse/actions/runs/47310635284)
 - [ ] Header/auth config; diagnostics'te credential redaction.
 - [x] HTTPS varsayılan. Güvenilmeyen TLS sertifikası testte reddedildi. HTTP açık yapılandırma gerektiriyor.
 - [~] İstek timeout ve yük limiti doğrulandı. Batch sınırları ve indirme öncesi yanıt limiti açık.

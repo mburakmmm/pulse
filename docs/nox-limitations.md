@@ -432,6 +432,13 @@ design boundaries.
   `_finish_request` dispatch maps other network failures to generic
   `HttpError`. Pulse sanitizes these failures and classifies them as
   unavailable. It cannot independently classify TLS handshake failures.
+- The installed NOX 2.2.174 build
+  (`06b7aa59ddd21cedb9cd1602828bfca084f1fedd`) has the same `nox/http.nox`
+  bytes as the 2.2.126 pin (SHA-256
+  `be14a7e54c5e388ab42c034c0068c28b395771677ecd31a3506fb06d2b30630e`).
+  The streaming API can bound individual response reads. Its timeout
+  applies to each operation, so a complete-request deadline needs a
+  separate design and test.
 
 ### NOX-HTTP-004 — Public HTTP server bind address was not configurable
 

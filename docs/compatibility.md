@@ -555,6 +555,21 @@ passed all ten jobs for `4ffe1b34e3ab5b0ab68815869c76b79800518f0e`,
 including the QBE and LLVM core suites on Linux x64, Linux ARM64,
 macOS ARM64 and Windows x64.
 
+## OTLP/HTTP loopback evidence
+
+On pinned NOX 2.2.126, the QBE and LLVM HTTP capability probes send
+independent trace and metrics protobuf fixtures through the public HTTP
+client. The loopback receiver compares the request bytes and media types.
+The same audit verifies redirect rejection, bounded slow requests and
+untrusted TLS rejection. The injected transport tests cover HTTP status,
+partial success, malformed response fields and byte limits.
+
+[CI #47](https://github.com/mburakmmm/pulse/actions/runs/47310635284)
+passed ten jobs for `efe66dd9dd9da25d8f29c64996de12328957aeaa`.
+The live HTTP audit passed on Linux x64, Linux ARM64 and macOS ARM64.
+The injected transport tests passed on those platforms and Windows x64
+as part of the QBE and LLVM core suites.
+
 ## Remaining audit work
 
 - OTLP/HTTP response-size containment during network reads, before the
