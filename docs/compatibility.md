@@ -577,6 +577,12 @@ response preserves NUL and high bytes through explicit byte assembly. A
 slow body cannot renew the original read budget, and slow HTTP 503
 bodies are closed after classifying the headers.
 
+[CI #48](https://github.com/mburakmmm/pulse/actions/runs/47312732750)
+passed all ten jobs for `95a4c890a3d62e0aed87e7c029a8b8e365eaad59`.
+Real stream tests passed on macOS ARM64, Linux x64 and Linux ARM64.
+The injected transport and configuration tests also passed on Windows
+x64 as part of the QBE and LLVM core suites.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

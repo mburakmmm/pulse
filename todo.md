@@ -443,7 +443,7 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] `application/x-protobuf` gövdeleri iki sinyalde gerçek loopback aktarımında bayt bayt doğrulandı. [CI #47](https://github.com/mburakmmm/pulse/actions/runs/47310635284)
 - [ ] Header/auth config; diagnostics'te credential redaction.
 - [x] HTTPS varsayılan. Güvenilmeyen TLS sertifikası testte reddedildi. HTTP açık yapılandırma gerektiriyor.
-- [~] İstek süresi ve gövde limiti ile akış sırasında yapılandırılabilir yanıt sınırı doğrulandı. Batch entegrasyonu açık.
+- [~] İstek süresi ve gövde limiti ile akış sırasında yapılandırılabilir yanıt sınırı doğrulandı. Batch entegrasyonu açık. [CI #48](https://github.com/mburakmmm/pulse/actions/runs/47312732750)
 - [x] Success, timeout, invalid response ve redirect sonuçları taşıma katmanında sınıflandırılıyor.
 - [x] HTTP 429/502/503/504 retryable. Diğer HTTP hata durumları, yanlış medya türü ve redirect kalıcı hata.
 - [ ] Bounded exponential backoff, bounded jitter, attempts ve elapsed-time budget.
