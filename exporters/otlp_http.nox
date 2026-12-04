@@ -1,0 +1,145 @@
+from api.tracing import SpanSnapshot
+from core.clock import Clock
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError
+from core.resource import Resource
+from exporters.interface import MetricExporter, SpanExporter
+from metrics.model import MetricCollection
+from otlp.config import OtlpEncoding, OtlpRequestEncoder, OtlpSignal
+from otlp.http_transport import OtlpHttpClient
+from otlp.mapping_metrics import metric_point_count
+from otlp.protobuf import OtlpPayloadLimitError
+
+class OtlpExportSession:
+    client: OtlpHttpClient
+    clock: Clock
+    encoder: OtlpRequestEncoder
+    busy: bool
+    closed: bool
+
+    def __init__(self, client: OtlpHttpClient, clock: Clock, signal: OtlpSignal) -> None:
+        if client.signal != signal:
+            raise TelemetryError("OTLP client signal does not match exporter")
+        self.client = client
+        self.clock = clock
+        self.encoder = OtlpRequestEncoder(signal, OtlpEncoding.Protobuf, client.max_payload_bytes)
+        self.busy = False
+        self.closed = False
+
+    def deliver(self, payload: str, count: int, started: int, timeout_ms: int) -> ExportResult:
+        finished: int = self.clock.monotonic_time_ns()
+        if started < 0 or finished < started:
+            return ExportResult.Failure(ErrorKind.InvalidState, "invalid OTLP monotonic clock")
+        budget_ns: int = timeout_ms * 1000000 - (finished - started)
+        if budget_ns < 1000000:
+            return ExportResult.Failure(ErrorKind.Timeout, "OTLP export deadline exhausted during encoding")
+        result: ExportResult = self.client.send(payload, budget_ns // 1000000)
+        match result:
+            case ExportResult.Partial(rejected, _):
+                if rejected > count:
+                    return ExportResult.Failure(ErrorKind.Permanent, "invalid OTLP rejection count")
+            case _:
+                pass
+        return result
+
+    def force_flush(self) -> FlushResult:
+        if self.closed:
+            return FlushResult.Shutdown
+        if self.busy:
+            return FlushResult.Timeout
+        return FlushResult.Success
+
+    def shutdown(self) -> ShutdownResult:
+        if self.closed:
+            return ShutdownResult.AlreadyShutdown
+        if self.busy:
+            return ShutdownResult.Timeout
+        self.closed = True
+        return ShutdownResult.Success
+
+class OtlpHttpSpanExporter(SpanExporter):
+    session: OtlpExportSession
+    max_batch_records: int
+
+    def __init__(self, client: OtlpHttpClient, clock: Clock, max_batch_records: int) -> None:
+        if max_batch_records <= 0:
+            raise TelemetryError("invalid OTLP span batch limit")
+        self.session = OtlpExportSession(client, clock, OtlpSignal.Traces)
+        self.max_batch_records = max_batch_records
+
+    def export_span(self, snapshot: SpanSnapshot) -> ExportResult:
+        return self.export_span_with_timeout(snapshot, self.session.client.request_timeout_ms)
+
+    def export_span_with_timeout(self, snapshot: SpanSnapshot, timeout_ms: int) -> ExportResult:
+        return self.export_batch_with_timeout([snapshot], timeout_ms)
+
+    def export_batch_with_timeout(self, snapshots: list[SpanSnapshot], timeout_ms: int) -> ExportResult:
+        if self.session.closed or self.session.busy:
+            return ExportResult.Failure(ErrorKind.InvalidState, "OTLP span exporter is unavailable")
+        if timeout_ms <= 0:
+            return ExportResult.Failure(ErrorKind.Timeout, "OTLP span export deadline exhausted")
+        if len(snapshots) > self.max_batch_records:
+            return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP span batch exceeds record limit")
+        self.session.busy = True
+        try:
+            started: int = self.session.clock.monotonic_time_ns()
+            count: int = 0
+            for span in snapshots:
+                if span.exportable:
+                    count += 1
+            if count == 0:
+                return ExportResult.Success
+            payload: str = self.session.encoder.encode_traces(snapshots)
+            return self.session.deliver(payload, count, started, min(timeout_ms, self.session.client.request_timeout_ms))
+        except OtlpPayloadLimitError:
+            return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP span payload exceeds byte limit")
+        except TelemetryError:
+            return ExportResult.Failure(ErrorKind.InvalidArgument, "invalid OTLP span snapshot")
+        finally:
+            self.session.busy = False
+
+    def force_flush(self) -> FlushResult:
+        return self.session.force_flush()
+
+    def shutdown(self) -> ShutdownResult:
+        return self.session.shutdown()
+
+class OtlpHttpMetricExporter(MetricExporter):
+    session: OtlpExportSession
+    resource: Resource
+    max_points: int
+
+    def __init__(self, client: OtlpHttpClient, clock: Clock, resource: Resource, max_points: int) -> None:
+        if max_points <= 0:
+            raise TelemetryError("invalid OTLP metric point limit")
+        self.session = OtlpExportSession(client, clock, OtlpSignal.Metrics)
+        self.resource = resource
+        self.max_points = max_points
+
+    def export_metrics(self, collection: MetricCollection) -> ExportResult:
+        if self.session.closed or self.session.busy:
+            return ExportResult.Failure(ErrorKind.InvalidState, "OTLP metric exporter is unavailable")
+        self.session.busy = True
+        try:
+            started: int = self.session.clock.monotonic_time_ns()
+            count: int = 0
+            for metric in collection.metrics:
+                points: int = metric_point_count(metric.data)
+                if points > self.max_points - count:
+                    return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP collection exceeds point limit")
+                count += points
+            if count == 0:
+                return ExportResult.Success
+            payload: str = self.session.encoder.encode_metrics(collection, self.resource)
+            return self.session.deliver(payload, count, started, self.session.client.request_timeout_ms)
+        except OtlpPayloadLimitError:
+            return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP metric payload exceeds byte limit")
+        except TelemetryError:
+            return ExportResult.Failure(ErrorKind.InvalidArgument, "invalid OTLP metric collection")
+        finally:
+            self.session.busy = False
+
+    def force_flush(self) -> FlushResult:
+        return self.session.force_flush()
+
+    def shutdown(self) -> ShutdownResult:
+        return self.session.shutdown()

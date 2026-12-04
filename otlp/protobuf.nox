@@ -6,6 +6,9 @@ from core.attributes import AttributeSet, AttributeValue, attribute_bytes_as_int
 from core.errors import TelemetryError
 from core.resource import Resource
 
+class OtlpPayloadLimitError(TelemetryError):
+    pass
+
 def varint_size(value: int) -> int:
     if value < 0:
         return 10
@@ -25,7 +28,7 @@ class OtlpWriter:
 
     def reserve(self, field: int, size: int) -> None:
         if size > self.max_bytes - self.wire.size() - varint_size(field << 3):
-            raise TelemetryError("OTLP payload exceeds max_payload_bytes")
+            raise OtlpPayloadLimitError("OTLP payload exceeds max_payload_bytes")
 
     def varint(self, field: int, value: int) -> None:
         self.reserve(field, varint_size(value))
@@ -80,7 +83,7 @@ class OtlpWriter:
         # Reserve room for the tag and at least one byte of length prefix.
         available: int = self.max_bytes - self.wire.size() - varint_size(field << 3) - 1
         if available < 0:
-            raise TelemetryError("OTLP payload exceeds max_payload_bytes")
+            raise OtlpPayloadLimitError("OTLP payload exceeds max_payload_bytes")
         return OtlpWriter(available)
 
     def message(self, field: int, child: OtlpWriter) -> None:

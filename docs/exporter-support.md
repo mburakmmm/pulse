@@ -11,7 +11,7 @@ exporter. A compiling serializer is not automatically OTLP or Prometheus support
 | Console | Traces | Experimental diagnostic summaries | JSON line byte limit, explicit field allowlist, same-instance reentrancy guard |
 | Prometheus text renderer | Metrics | Experimental Phase 3 slice, QBE + LLVM tested | Pure cumulative snapshot render; pinned unit suffix translation without value scaling; explicit bounded Resource allowlist/`target_info`; output-byte bound; no listener |
 | Prometheus HTTP scrape | Metrics | Experimental pure handler adapter | Real QBE/LLVM loopback response and promtool pass. Applications own bind and lifecycle. |
-| OTLP/HTTP | Metrics + traces | Experimental transport layer | Bounded requests, loopback-tested protobuf POST, Collector verification pending |
+| OTLP/HTTP | Metrics + traces | Experimental synchronous exporters | Bounded requests and response streams, loopback-tested protobuf POST, Collector verification pending |
 | OTLP/gRPC | Metrics + traces | Optional | Unsupported until real Collector conformance |
 | File | Metrics + traces | Optional | Not implemented |
 
@@ -51,8 +51,24 @@ configurable limit on decoded response bodies defaults to 64 KiB. At
 the limit it reads one extra byte to distinguish EOF from overflow.
 Rejected status and media type responses are classified from the headers.
 HTTP 429, 502, 503 and 504 are retryable. Partial success reports the
-rejected count and omits server text. Exporter lifecycle, authentication
-headers, Retry-After and live Collector conformance remain open.
+rejected count and omits server text. Retry-After and live Collector
+conformance remain open.
+
+`OtlpHttpClient` accepts explicit custom headers for HTTPS endpoints.
+It snapshots up to 16 fields and 8 KiB of combined name/value bytes.
+Header names are matched case-insensitively. Pulse owns the framing,
+routing and protobuf negotiation headers. The injected HTTP transport
+receives credentials for the configured endpoint. Failure results
+contain fixed diagnostics.
+
+`OtlpHttpSpanExporter` supports simple and batch span processors.
+`OtlpHttpMetricExporter` supports cumulative metric readers. Each
+exporter is synchronous and caller-owned. The span exporter bounds
+batch records, the metric exporter bounds data points, and both enforce
+the encoded payload cap and charge encoding time against the attempt
+budget. Empty exports skip the HTTP request. Flush and shutdown report
+busy state during an active call. Retry scheduling belongs to the
+caller or span processor.
 
 ## Trace exporter contract
 

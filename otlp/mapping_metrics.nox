@@ -11,14 +11,14 @@ from otlp.protobuf import OtlpWriter, request_writer, write_attributes, write_re
 
 CUMULATIVE_TEMPORALITY: int = 2
 
-def has_points(data: MetricData) -> bool:
+def metric_point_count(data: MetricData) -> int:
     match data:
         case MetricData.Counter(counter):
-            return len(counter.points) > 0
+            return len(counter.points)
         case MetricData.UpDownCounter(updown):
-            return len(updown.points) > 0
+            return len(updown.points)
         case MetricData.Histogram(histogram):
-            return len(histogram.points) > 0
+            return len(histogram.points)
 
 def write_point_time(target: OtlpWriter, metric: MetricSnapshot) -> None:
     if metric.start_time_ns > 0:
@@ -123,7 +123,7 @@ def encode_metrics_request(collection: MetricCollection, resource: Resource, max
     request: OtlpWriter = request_writer(max_payload_bytes)
     has_data: bool = False
     for metric in collection.metrics:
-        if has_points(metric.data):
+        if metric_point_count(metric.data) > 0:
             has_data = True
             break
     if not has_data:
@@ -139,7 +139,7 @@ def encode_metrics_request(collection: MetricCollection, resource: Resource, max
     active_schema_url: str | None = None
     names_by_scope: dict[str, dict[str, bool]] = {}
     for item in collection.metrics:
-        if not has_points(item.data):
+        if metric_point_count(item.data) == 0:
             continue
         scope: OtlpWriter = OtlpWriter(max_payload_bytes)
         write_scope(scope, item.scope.name, item.scope.version, item.scope.attributes)

@@ -522,6 +522,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 7 — OTLP binary attributes and encoder configuration | No new NOX limitation observed | Public byte indexing smoke probe and independent trace and metrics decode on QBE and LLVM |
 | Phase 8 — OTLP/HTTP transport | `NOX-HTTP-001` on 2.2.126 | Public request signature, typed error mapping and two-backend loopback audit |
 | Phase 8 — bounded OTLP/HTTP response reads | `NOX-HTTP-001` and `NOX-STR-003` on 2.2.126 | Chunked read cap and operation timeout reserve verified with fragmented, oversized and slowly delivered loopback responses |
+| Phase 8 — HTTPS headers and exporter adapters | No new NOX limitation observed | QBE and LLVM unit tests for header validation and span batch / cumulative reader integration |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

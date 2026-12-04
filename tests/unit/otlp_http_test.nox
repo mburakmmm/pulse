@@ -12,6 +12,7 @@ class FakeTransport:
     timeout_ms: int
     failure: int
     response: HttpResponse
+    authorization: str
 
     def __init__(self) -> None:
         self.calls = 0
@@ -19,6 +20,7 @@ class FakeTransport:
         self.timeout_ms = 0
         self.failure = 0
         self.response = HttpResponse(200, "", {"content-type": PROTOBUF_MEDIA_TYPE})
+        self.authorization = ""
 
     def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
         self.calls += 1
@@ -28,6 +30,9 @@ class FakeTransport:
         nox.test.assert_eq_str(headers["Accept"], PROTOBUF_MEDIA_TYPE, "protobuf response media type")
         nox.test.assert_eq_int(nox.strings.byte_at(payload, 1), 0, "transport receives embedded NUL")
         nox.test.assert_eq_int(nox.strings.byte_at(payload, 2), 255, "transport receives high byte")
+        if "authorization" in headers:
+            self.authorization = headers["authorization"]
+            headers["authorization"] = "transport mutation"
         if self.failure == 1:
             raise HttpTimeoutError("provider detail must stay private")
         if self.failure == 2:
@@ -50,6 +55,14 @@ def assert_invalid_endpoint(value: str) -> None:
         rejected = True
     nox.test.assert_true(rejected, "invalid endpoint is rejected before transport")
 
+def expect_invalid_headers(endpoint: str, headers: dict[str, str]) -> None:
+    rejected: bool = False
+    try:
+        OtlpHttpClient(OtlpSignal.Traces, "https://collector", endpoint, FakeTransport(), 16, 100, True, headers)
+    except TelemetryError:
+        rejected = True
+    nox.test.assert_true(rejected, "invalid headers are rejected at construction")
+
 for endpoint in ["http://collector", "https://", "https://@collector", "https://secret@collector", "https://collector:65536", "https://collector/?token=secret", "https://collector/#", "https://collector\\blocked", "https://collector\r\n"]:
     assert_invalid_endpoint(endpoint)
 
@@ -68,6 +81,26 @@ nox.test.assert_eq_str(signal_endpoint(OtlpSignal.Traces, "", "https://collector
 fake: FakeTransport = FakeTransport()
 client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, fake, 4, 100)
 payload: str = nox.bytes.str_from_list([65, 0, 255, 66])
+expect_invalid_headers("http://collector", {"Authorization": "credential-sentinel"})
+expect_invalid_headers("https://collector", {"Authorization": "safe\r\ninvalid"})
+expect_invalid_headers("https://collector", {"bad name": "value"})
+expect_invalid_headers("https://collector", {"Authorization": "x", "authorization": "y"})
+expect_invalid_headers("https://collector", {"content-TYPE": "application/json"})
+expect_invalid_headers("https://collector", {"Host": "other"})
+expect_invalid_headers("https://collector", {"Transfer-Encoding": "chunked"})
+expect_invalid_headers("https://collector", {"Authorization": nox.strings.repeat("T", 4097)})
+secret_headers: dict[str, str] = {"Authorization": "credential-sentinel", "X-Tenant-ID": "pulse"}
+auth_fake: FakeTransport = FakeTransport()
+auth_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://fallback", "https://collector/v1/traces", auth_fake, 4, 100, False, secret_headers)
+secret_headers["Authorization"] = "caller mutation"
+auth_fake.response = HttpResponse(307, "provider detail", {"Location": "https://other"})
+assert_failure(auth_client.send(payload, 100), ErrorKind.Permanent)
+nox.test.assert_eq_int(auth_fake.calls, 1, "credential-bearing redirects are never followed")
+nox.test.assert_eq_str(auth_fake.endpoint, "https://collector/v1/traces", "custom headers are sent only to the chosen target")
+nox.test.assert_eq_str(auth_fake.authorization, "credential-sentinel", "caller mutation cannot change validated headers")
+auth_fake.failure = 2
+assert_failure(auth_client.send(payload, 100), ErrorKind.Unavailable)
+nox.test.assert_eq_str(auth_fake.authorization, "credential-sentinel", "transport mutation cannot change validated headers")
 assert_failure(client.send(payload, 0), ErrorKind.Timeout)
 assert_failure(client.send(payload + "B", 90), ErrorKind.LimitExceeded)
 nox.test.assert_true(export_succeeded(client.send("", 90)), "empty request succeeds without network activity")

@@ -76,6 +76,13 @@ methods return a binary-safe `str` body. Binary attributes use
 `AttributeValue.Bytes(bytes([0, 255]))` and retain their type and raw bytes
 through those encoders.
 
+For HTTP export, construct an `otlp.http_transport.OtlpHttpClient` for
+the signal and endpoint. Supply optional `headers` to its constructor
+for an HTTPS collector. Use `exporters.otlp_http.OtlpHttpSpanExporter`
+with a span processor or `OtlpHttpMetricExporter` with
+`CumulativeMetricReader.collect_and_export`. Both take an explicit
+clock and record limit. The metric exporter also takes a Resource.
+
 `exporters.prometheus.render_metrics` maps an immutable cumulative collection to
 bounded Prometheus text exposition `0.0.4`. It covers Counter, UpDownCounter and
 explicit Histogram output, and its golden fixture passes Prometheus `promtool`

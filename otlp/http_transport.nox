@@ -7,6 +7,7 @@ from nox.http import HttpCapabilityError, HttpError, HttpResponse, HttpStream, H
 from nox.url import URL, UrlError
 from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
 from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
+from otlp.http_headers import snapshot_request_headers
 from otlp.http_response import decode_export_response
 from otlp.protobuf import validate_payload_limit
 
@@ -126,16 +127,20 @@ def classify_response(response: HttpResponse) -> ExportResult:
     return decode_export_response(response.body, MAX_RESPONSE_BYTES)
 
 class OtlpHttpClient:
+    signal: OtlpSignal
     endpoint: str
     transport: OtlpHttpTransport
     max_payload_bytes: int
     request_timeout_ms: int
+    headers: dict[str, str]
 
-    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False) -> None:
+    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False, headers: dict[str, str] | None = None) -> None:
         validate_payload_limit(max_payload_bytes)
         if request_timeout_ms <= 0 or request_timeout_ms > 2147483647:
             raise TelemetryError("invalid OTLP request timeout")
+        self.signal = signal
         self.endpoint = signal_endpoint(signal, base_endpoint, full_endpoint, allow_http)
+        self.headers = snapshot_request_headers(headers, self.endpoint)
         self.transport = transport
         self.max_payload_bytes = max_payload_bytes
         self.request_timeout_ms = request_timeout_ms
@@ -147,9 +152,12 @@ class OtlpHttpClient:
             return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP request exceeds byte limit")
         if payload == "":
             return ExportResult.Success
+        outbound: dict[str, str] = {}
+        for name in self.headers:
+            outbound[name] = self.headers[name]
         response: HttpResponse = HttpResponse(0, "", {})
         try:
-            response = self.transport.post(self.endpoint, payload, {"Content-Type": PROTOBUF_MEDIA_TYPE, "Accept": PROTOBUF_MEDIA_TYPE}, min(timeout_ms, self.request_timeout_ms))
+            response = self.transport.post(self.endpoint, payload, outbound, min(timeout_ms, self.request_timeout_ms))
         except HttpTimeoutError:
             return ExportResult.Failure(ErrorKind.Timeout, "OTLP HTTP request timed out")
         except OtlpResponseLimitError:
@@ -158,4 +166,8 @@ class OtlpHttpClient:
             return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP transport is unavailable on this host")
         except HttpError:
             return ExportResult.Failure(ErrorKind.Unavailable, "OTLP HTTP transport failed")
+        except CancelledError as error:
+            raise error
+        except Exception:
+            return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP transport failed")
         return classify_response(response)

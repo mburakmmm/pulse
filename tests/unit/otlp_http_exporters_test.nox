@@ -1,0 +1,123 @@
+import nox.bytes
+import nox.test
+from nox.http import HttpResponse
+from api.context import empty_context
+from api.metrics import Counter
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
+from core.ids import SequenceIdGenerator
+from core.limits import RuntimeLimits, default_attribute_limits, default_metric_limits, default_record_limits
+from core.resource import Resource, snapshot_resource
+from exporters.otlp_http import OtlpHttpMetricExporter, OtlpHttpSpanExporter
+from metrics.model import MetricCollection
+from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader
+from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
+from otlp.http_transport import OtlpHttpClient
+from runtime.span_queue import SpanQueueAdmission
+from tracing.batch_processor import BatchSpanProcessor
+from tracing.provider import RecordingTracerProvider
+
+class ExportTransport:
+    calls: int
+    body: str
+    url: str
+    timeout_ms: int
+    rejected: int
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.body = ""
+        self.url = ""
+        self.timeout_ms = 0
+        self.rejected = 0
+
+    def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
+        self.calls += 1
+        self.body = payload
+        self.url = endpoint
+        self.timeout_ms = timeout_ms
+        reply: str = ""
+        if self.rejected > 0:
+            reply = nox.bytes.str_from_list([10, 2, 8, self.rejected])
+        return HttpResponse(200, reply, {"Content-Type": PROTOBUF_MEDIA_TYPE})
+
+def assert_failure(result: ExportResult, expected: ErrorKind) -> None:
+    match result:
+        case ExportResult.Failure(kind, _):
+            nox.test.assert_true(kind == expected, "expected typed OTLP exporter failure")
+        case _:
+            nox.test.assert_true(False, "expected OTLP exporter failure")
+
+def assert_partial(result: ExportResult) -> None:
+    match result:
+        case ExportResult.Partial(rejected, _):
+            nox.test.assert_eq_int(rejected, 1, "reported rejected record count survives")
+        case _:
+            nox.test.assert_true(False, "expected partial acceptance")
+
+clock: TestClock = TestClock(100, 100)
+tracer: Tracer = RecordingTracerProvider(clock, SequenceIdGenerator(0, 0), default_attribute_limits(), default_record_limits()).get_tracer("otlp-tests", None, None)
+span: Span = tracer.start_span("route", empty_context())
+span.set_attribute("authorization", AttributeValue.Text("credential-sentinel"))
+span.end()
+snapshot: SpanSnapshot | None = span.take_snapshot()
+if snapshot is None:
+    raise TelemetryError("missing test span")
+
+transport: ExportTransport = ExportTransport()
+trace_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, transport, 4096, 100)
+traces: OtlpHttpSpanExporter = OtlpHttpSpanExporter(trace_client, clock, 1)
+assert_failure(traces.export_batch_with_timeout([snapshot, snapshot], 50), ErrorKind.LimitExceeded)
+assert_failure(traces.export_span_with_timeout(snapshot, 0), ErrorKind.Timeout)
+nox.test.assert_true(export_succeeded(traces.export_batch_with_timeout([], 50)), "empty trace batch bypasses transport")
+nox.test.assert_eq_int(transport.calls, 0, "limits and empty exports bypass transport")
+
+batch: BatchSpanProcessor = BatchSpanProcessor(traces, clock, RuntimeLimits(4, 8192, 1, 4096, 7, 50, 100, 100, 0, 50))
+nox.test.assert_true(batch.on_end(snapshot) == SpanQueueAdmission.Accepted, "OTLP exporter works with the real batch processor")
+exported: ExportResult | None = batch.poll()
+if exported is None:
+    raise TelemetryError("the configured batch must be sent")
+nox.test.assert_true(export_succeeded(exported), "batch delivered")
+nox.test.assert_eq_int(transport.calls, 1, "batch uses one request")
+nox.test.assert_eq_int(transport.timeout_ms, 50, "batch budget reaches the HTTP transport")
+nox.test.assert_eq_str(transport.url, "https://collector/v1/traces", "traces use signal routing")
+nox.test.assert_true(not "credential-sentinel" in transport.body, "captured protobuf omits sensitive attributes")
+transport.rejected = 1
+assert_partial(traces.export_span(snapshot))
+transport.rejected = 2
+assert_failure(traces.export_span(snapshot), ErrorKind.Permanent)
+nox.test.assert_true(traces.force_flush() == FlushResult.Success, "synchronous exporter has no queue")
+nox.test.assert_true(traces.shutdown() == ShutdownResult.Success, "trace exporter shuts down")
+nox.test.assert_true(traces.shutdown() == ShutdownResult.AlreadyShutdown, "shutdown is idempotent")
+assert_failure(traces.export_span(snapshot), ErrorKind.InvalidState)
+
+tiny_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, transport, 1, 100)
+assert_failure(OtlpHttpSpanExporter(tiny_client, clock, 1).export_span(snapshot), ErrorKind.LimitExceeded)
+nox.test.assert_eq_int(transport.calls, 3, "closed and oversized exports never send")
+
+resource: Resource = snapshot_resource(None, default_attribute_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+meter: RecordingMeter = provider.get_recording_meter("otlp.metrics", None, None)
+counter: Counter = meter.create_counter("test.requests", "1", "")
+reader: CumulativeMetricReader = CumulativeMetricReader(clock)
+metric_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, "https://collector", None, transport, 4096, 100)
+metrics: OtlpHttpMetricExporter = OtlpHttpMetricExporter(metric_client, clock, resource, 1)
+transport.rejected = 0
+nox.test.assert_true(export_succeeded(reader.collect_and_export(provider, metrics)), "unrecorded instruments bypass transport")
+nox.test.assert_eq_int(transport.calls, 3, "empty metric collection makes no request")
+counter.add(2, {})
+nox.test.assert_true(export_succeeded(reader.collect_and_export(provider, metrics)), "reader accepts the OTLP metrics exporter")
+nox.test.assert_eq_str(transport.url, "https://collector/v1/metrics", "metrics use signal routing")
+transport.rejected = 1
+assert_partial(reader.collect_and_export(provider, metrics))
+transport.rejected = 2
+assert_failure(reader.collect_and_export(provider, metrics), ErrorKind.Permanent)
+counter.add(3, {"route": AttributeValue.Text("other")})
+collection: MetricCollection = reader.collect(provider)
+assert_failure(metrics.export_metrics(collection), ErrorKind.LimitExceeded)
+nox.test.assert_true(metrics.shutdown() == ShutdownResult.Success, "metric exporter shuts down")
+assert_failure(metrics.export_metrics(collection), ErrorKind.InvalidState)
+nox.test.assert_eq_int(transport.calls, 6, "point limits and lifecycle prevent extra requests")

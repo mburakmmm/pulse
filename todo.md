@@ -441,15 +441,15 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] Base endpoint ile signal-specific endpoint precedence.
 - [x] `/v1/traces` ve `/v1/metrics` routing.
 - [x] `application/x-protobuf` gövdeleri iki sinyalde gerçek loopback aktarımında bayt bayt doğrulandı. [CI #47](https://github.com/mburakmmm/pulse/actions/runs/47310635284)
-- [ ] Header/auth config; diagnostics'te credential redaction.
+- [x] Açık HTTPS başlık yapılandırması, isim/değer sınırları ve gizli değer içermeyen hata sonuçları.
 - [x] HTTPS varsayılan. Güvenilmeyen TLS sertifikası testte reddedildi. HTTP açık yapılandırma gerektiriyor.
-- [~] İstek süresi ve gövde limiti ile akış sırasında yapılandırılabilir yanıt sınırı doğrulandı. Batch entegrasyonu açık. [CI #48](https://github.com/mburakmmm/pulse/actions/runs/47312732750)
+- [x] İstek ve yanıt limitleri, per-request zaman bütçesi, span batch sınırı ve metrik nokta sınırı doğrulandı. [Akış CI #48](https://github.com/mburakmmm/pulse/actions/runs/47312732750)
 - [x] Success, timeout, invalid response ve redirect sonuçları taşıma katmanında sınıflandırılıyor.
 - [x] HTTP 429/502/503/504 retryable. Diğer HTTP hata durumları, yanlış medya türü ve redirect kalıcı hata.
 - [ ] Bounded exponential backoff, bounded jitter, attempts ve elapsed-time budget.
 - [ ] Güvenli `Retry-After` desteği.
 - [x] Protobuf partial success reddedilen kayıt sayısına çevriliyor ve yeniden denenebilir sayılmıyor.
-- [ ] Exporter kendi HTTP çağrısını instrument etmiyor.
+- [x] Exporter HTTP çağrısı doğrudan NOX taşımasına gidiyor ve framework instrumentation hook’u çağırmıyor.
 - [ ] Compression yalnız gerçek round-trip desteği varsa.
 - [~] Endpoint şeması, authority, port ve URL bileşenleri doğrulanıyor. Güven sınırı ve DNS politikası exporter entegrasyonunda açık.
 - [ ] Pinned OpenTelemetry Collector ile real traces integration.
