@@ -1,0 +1,97 @@
+import nox.bytes
+import nox.strings
+import nox.test
+from nox.http import HttpError, HttpResponse, HttpTimeoutError
+from core.errors import ErrorKind, ExportResult, TelemetryError, export_retryable, export_succeeded
+from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
+from otlp.http_transport import OtlpHttpClient, classify_response, signal_endpoint
+
+class FakeTransport:
+    calls: int
+    endpoint: str
+    timeout_ms: int
+    failure: int
+    response: HttpResponse
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.endpoint = ""
+        self.timeout_ms = 0
+        self.failure = 0
+        self.response = HttpResponse(200, "", {"content-type": PROTOBUF_MEDIA_TYPE})
+
+    def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
+        self.calls += 1
+        self.endpoint = endpoint
+        self.timeout_ms = timeout_ms
+        nox.test.assert_eq_str(headers["Content-Type"], PROTOBUF_MEDIA_TYPE, "protobuf request media type")
+        nox.test.assert_eq_str(headers["Accept"], PROTOBUF_MEDIA_TYPE, "protobuf response media type")
+        nox.test.assert_eq_int(nox.strings.byte_at(payload, 1), 0, "transport receives embedded NUL")
+        nox.test.assert_eq_int(nox.strings.byte_at(payload, 2), 255, "transport receives high byte")
+        if self.failure == 1:
+            raise HttpTimeoutError("provider detail must stay private")
+        if self.failure == 2:
+            raise HttpError("provider detail must stay private")
+        return self.response
+
+def assert_failure(result: ExportResult, expected: ErrorKind) -> None:
+    match result:
+        case ExportResult.Failure(kind, message):
+            nox.test.assert_true(kind == expected, "failure is classified")
+            nox.test.assert_true(not "provider detail" in message, "receiver and transport details are private")
+        case _:
+            nox.test.assert_true(False, "expected an export failure")
+
+def assert_invalid_endpoint(value: str) -> None:
+    rejected: bool = False
+    try:
+        signal_endpoint(OtlpSignal.Traces, value, None, False)
+    except TelemetryError:
+        rejected = True
+    nox.test.assert_true(rejected, "invalid endpoint is rejected before transport")
+
+for endpoint in ["http://collector", "https://", "https://@collector", "https://secret@collector", "https://collector:65536", "https://collector/?token=secret", "https://collector/#", "https://collector\\blocked", "https://collector\r\n"]:
+    assert_invalid_endpoint(endpoint)
+
+nox.test.assert_eq_str(signal_endpoint(OtlpSignal.Traces, "https://collector/prefix///", None, False), "https://collector/prefix/v1/traces", "trace suffix is appended to the base path")
+nox.test.assert_eq_str(signal_endpoint(OtlpSignal.Metrics, "https://[::1]:4318", None, False), "https://[::1]:4318/v1/metrics", "IPv6 endpoint retains its authority")
+nox.test.assert_eq_str(signal_endpoint(OtlpSignal.Traces, "", "https://collector/custom", False), "https://collector/custom", "signal endpoint overrides the base endpoint")
+
+fake: FakeTransport = FakeTransport()
+client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, fake, 4, 100)
+payload: str = nox.bytes.str_from_list([65, 0, 255, 66])
+assert_failure(client.send(payload, 0), ErrorKind.Timeout)
+assert_failure(client.send(payload + "B", 90), ErrorKind.LimitExceeded)
+nox.test.assert_true(export_succeeded(client.send("", 90)), "empty request succeeds without network activity")
+nox.test.assert_eq_int(fake.calls, 0, "invalid, empty or expired exports never reach the transport")
+nox.test.assert_true(export_succeeded(client.send(payload, 200)), "a valid empty OK response succeeds")
+nox.test.assert_eq_str(fake.endpoint, "https://collector/v1/traces", "client passes validated route")
+nox.test.assert_eq_int(fake.timeout_ms, 100, "request deadline cannot exceed configured timeout")
+fake.failure = 1
+assert_failure(client.send(payload, 50), ErrorKind.Timeout)
+nox.test.assert_eq_int(fake.timeout_ms, 50, "caller budget caps the requested timeout")
+fake.failure = 2
+assert_failure(client.send(payload, 50), ErrorKind.Unavailable)
+fake.failure = 0
+
+for status in [429, 502, 503, 504]:
+    nox.test.assert_true(export_retryable(classify_response(HttpResponse(status, "provider detail", {}))), "only specified retryable status is transient")
+for status in [202, 204, 301, 307, 400, 401, 415, 500, 501]:
+    assert_failure(classify_response(HttpResponse(status, "provider detail", {"Location": "https://other"})), ErrorKind.Permanent)
+assert_failure(classify_response(HttpResponse(200, "", {})), ErrorKind.Permanent)
+assert_failure(classify_response(HttpResponse(200, "", {"content-type": "text/html"})), ErrorKind.Permanent)
+
+headers: dict[str, str] = {"Content-Type": PROTOBUF_MEDIA_TYPE}
+fake.response = HttpResponse(200, nox.bytes.str_from_list([10, 2, 8, 3]), headers)
+match client.send(payload, 100):
+    case ExportResult.Partial(rejected, _):
+        nox.test.assert_eq_int(rejected, 3, "partial success exposes the rejection count")
+    case _:
+        nox.test.assert_true(False, "partial response never becomes full success")
+nox.test.assert_true(not export_retryable(client.send(payload, 100)), "partial response is not retryable")
+nox.test.assert_true(export_succeeded(classify_response(HttpResponse(200, nox.bytes.str_from_list([10, 3, 18, 1, 65]), headers))), "warning-only response accepted all records")
+assert_failure(classify_response(HttpResponse(200, nox.bytes.str_from_list([10, 2, 8]), headers)), ErrorKind.Permanent)
+assert_failure(classify_response(HttpResponse(200, nox.bytes.str_from_list([10, 2, 8, 128]), headers)), ErrorKind.Permanent)
+assert_failure(classify_response(HttpResponse(200, nox.bytes.str_from_list([10, 3, 18, 1, 255]), headers)), ErrorKind.Permanent)
+assert_failure(classify_response(HttpResponse(200, nox.strings.repeat("A", 65537), headers)), ErrorKind.LimitExceeded)
+nox.test.assert_true(export_succeeded(classify_response(HttpResponse(200, nox.bytes.str_from_list([16, 1]), headers))), "unknown non-group fields can be skipped")

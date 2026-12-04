@@ -6,6 +6,8 @@ from otlp.mapping_metrics import encode_metrics_request
 from otlp.mapping_traces import encode_trace_request
 from otlp.protobuf import validate_payload_limit
 
+PROTOBUF_MEDIA_TYPE: str = "application/x-protobuf"
+
 enum OtlpSignal:
     Traces
     Metrics
@@ -29,7 +31,7 @@ class OtlpRequestEncoder:
         self.max_payload_bytes = max_payload_bytes
 
     def content_type(self) -> str:
-        return "application/x-protobuf"
+        return PROTOBUF_MEDIA_TYPE
 
     def encode_traces(self, spans: list[SpanSnapshot]) -> str:
         if self.signal != OtlpSignal.Traces:

@@ -11,14 +11,13 @@ exporter. A compiling serializer is not automatically OTLP or Prometheus support
 | Console | Traces | Experimental diagnostic summaries | JSON line byte limit, explicit field allowlist, same-instance reentrancy guard |
 | Prometheus text renderer | Metrics | Experimental Phase 3 slice, QBE + LLVM tested | Pure cumulative snapshot render; pinned unit suffix translation without value scaling; explicit bounded Resource allowlist/`target_info`; output-byte bound; no listener |
 | Prometheus HTTP scrape | Metrics | Experimental pure handler adapter | Real QBE/LLVM loopback response and promtool pass. Applications own bind and lifecycle. |
-| OTLP/HTTP | Metrics + traces | Planned for Phase 8 | Not implemented; no Collector claim |
+| OTLP/HTTP | Metrics + traces | Experimental transport layer | Bounded requests, loopback-tested protobuf POST, Collector verification pending |
 | OTLP/gRPC | Metrics + traces | Optional | Unsupported until real Collector conformance |
 | File | Metrics + traces | Optional | Not implemented |
 
 The console formats are Pulse diagnostic records. The Phase 7 trace and
-cumulative metrics encoders produce bounded OTLP protobuf request bodies
-for independent conformance tests. The Phase 8 exporter will deliver those
-requests over HTTP. The in-memory
+cumulative metrics encoders produce bounded OTLP protobuf request bodies.
+The Phase 8 client can POST these bodies over HTTP. The in-memory
 and console exporters and the Prometheus renderer start no worker, listener or network
 connection. They remain single-owner until the relevant concurrency lifecycle is
 implemented and tested. The Prometheus renderer targets text format `0.0.4`; its
@@ -34,6 +33,20 @@ OTLP encodes `AttributeValue.Bytes` as `AnyValue.bytes_value`.
 Diagnostic metric JSON emits `null` for binary attributes. Prometheus
 rejects binary point labels or selected binary Resource labels with a
 bounded render error.
+
+The OTLP/HTTP client uses a configured endpoint. A signal-specific URL
+overrides the base URL, which otherwise gets the signal path appended.
+HTTPS uses NOX certificate verification. Plain HTTP requires explicit
+opt-in, and a redirect is a permanent export failure. Configure endpoints
+from trusted application settings. Pulse does not resolve or approve
+destination IP addresses in this transport slice.
+
+The client sends one request per attempt, within the smaller of the
+configured timeout and caller budget. HTTP 429, 502, 503 and 504 are
+retryable. Partial success reports the rejected count and omits server
+text. The 64 KiB response decoder limit applies after the public NOX
+buffered request returns. Exporter lifecycle, authentication headers,
+Retry-After and live Collector conformance remain open.
 
 ## Trace exporter contract
 

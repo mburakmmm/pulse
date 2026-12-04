@@ -1,0 +1,104 @@
+import nox.strings
+from core.errors import ErrorKind, ExportResult, TelemetryError
+
+# The trace and metrics export responses have the same protobuf field layout.
+class ResponseFields:
+    body: str
+    offset: int
+    end: int
+
+    def __init__(self, body: str, offset: int, end: int) -> None:
+        self.body = body
+        self.offset = offset
+        self.end = end
+
+    def varint(self) -> int:
+        value: int = 0
+        shift: int = 0
+        while self.offset < self.end and shift <= 63:
+            byte: int = nox.strings.byte_at(self.body, self.offset)
+            self.offset += 1
+            if shift == 63 and byte > 1:
+                raise TelemetryError("invalid OTLP response varint")
+            value = value | (byte & 127) << shift
+            if byte < 128:
+                return value
+            shift += 7
+        raise TelemetryError("truncated OTLP response varint")
+
+    def tag(self) -> int:
+        tag: int = self.varint()
+        if tag < 8 or tag > 4294967295:
+            raise TelemetryError("invalid OTLP response tag")
+        return tag
+
+    def advance(self, length: int) -> None:
+        if length < 0 or length > self.end - self.offset:
+            raise TelemetryError("invalid OTLP response field length")
+        self.offset += length
+
+    def skip(self, wire_type: int) -> None:
+        if wire_type == 0:
+            self.varint()
+        elif wire_type == 1:
+            self.advance(8)
+        elif wire_type == 2:
+            self.advance(self.varint())
+        elif wire_type == 5:
+            self.advance(4)
+        else:
+            raise TelemetryError("unsupported OTLP response wire type")
+
+    def skip_message_text(self) -> None:
+        length: int = self.varint()
+        start: int = self.offset
+        self.advance(length)
+        try:
+            encoded: bytes = self.body.encode()
+            encoded[start:self.offset].decode()
+        except ValueError:
+            raise TelemetryError("invalid UTF-8 in OTLP response message")
+
+def decode_export_response(body: str, max_response_bytes: int) -> ExportResult:
+    size: int = nox.strings.byte_len(body)
+    if size > max_response_bytes:
+        return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP response exceeds byte limit")
+    try:
+        response: ResponseFields = ResponseFields(body, 0, size)
+        rejected: int = 0
+        partial_seen: bool = False
+        while response.offset < response.end:
+            tag: int = response.tag()
+            if tag >> 3 != 1:
+                response.skip(tag & 7)
+                continue
+            if tag != 10 or partial_seen:
+                raise TelemetryError("invalid OTLP partial success field")
+            partial_seen = True
+            length: int = response.varint()
+            offset: int = response.offset
+            response.advance(length)
+            partial: ResponseFields = ResponseFields(body, offset, response.offset)
+            count_seen: bool = False
+            message_seen: bool = False
+            while partial.offset < partial.end:
+                inner_tag: int = partial.tag()
+                if inner_tag >> 3 == 1:
+                    if inner_tag != 8 or count_seen:
+                        raise TelemetryError("invalid OTLP rejected count field")
+                    count_seen = True
+                    rejected = partial.varint()
+                    if rejected < 0:
+                        raise TelemetryError("invalid OTLP rejected count")
+                elif inner_tag >> 3 == 2:
+                    if inner_tag != 18 or message_seen:
+                        raise TelemetryError("invalid OTLP response message field")
+                    message_seen = True
+                    partial.skip_message_text()
+                else:
+                    partial.skip(inner_tag & 7)
+        if rejected > 0:
+            return ExportResult.Partial(rejected, "OTLP receiver rejected records")
+        return ExportResult.Success
+    except TelemetryError:
+        return ExportResult.Failure(ErrorKind.Permanent, "invalid OTLP protobuf response")

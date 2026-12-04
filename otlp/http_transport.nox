@@ -1,0 +1,113 @@
+import nox.http
+import nox.strings
+import nox.url
+from nox.http import HttpCapabilityError, HttpError, HttpResponse, HttpTimeoutError
+from nox.url import URL, UrlError
+from core.errors import ErrorKind, ExportResult, TelemetryError
+from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
+from otlp.http_response import decode_export_response
+from otlp.protobuf import validate_payload_limit
+
+MAX_RESPONSE_BYTES: int = 65536
+
+protocol OtlpHttpTransport:
+    def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
+        pass
+
+class NoxOtlpHttpTransport:
+    def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
+        return nox.http.request("POST", endpoint, payload, headers, timeout_ms)
+
+def validate_endpoint(endpoint: str, allow_http: bool) -> None:
+    size: int = nox.strings.byte_len(endpoint)
+    if size == 0 or size > 2048:
+        raise TelemetryError("invalid OTLP endpoint length")
+    for index in range(size):
+        byte: int = nox.strings.byte_at(endpoint, index)
+        if byte <= 32 or byte >= 127 or byte == 92 or byte == 35 or byte == 63:
+            raise TelemetryError("invalid character in OTLP endpoint")
+    prefix: int = 8
+    if not endpoint.startswith("https://"):
+        if not allow_http or not endpoint.startswith("http://"):
+            raise TelemetryError("OTLP endpoint requires HTTPS")
+        prefix = 7
+    index: int = prefix
+    while index < size and nox.strings.byte_at(endpoint, index) != 47:
+        byte: int = nox.strings.byte_at(endpoint, index)
+        if not (byte >= 65 and byte <= 90 or byte >= 97 and byte <= 122 or byte >= 48 and byte <= 57 or byte == 45 or byte == 46 or byte == 58 or byte == 91 or byte == 93):
+            raise TelemetryError("invalid OTLP endpoint authority")
+        index += 1
+    try:
+        parsed: URL = nox.url.parse(endpoint)
+        if parsed.host == "" or parsed.port < 1 or parsed.port > 65535:
+            raise TelemetryError("invalid OTLP endpoint host or port")
+    except UrlError:
+        raise TelemetryError("invalid OTLP endpoint")
+
+def signal_endpoint(signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, allow_http: bool) -> str:
+    if signal == OtlpSignal.Logs:
+        raise TelemetryError("OTLP logs are unsupported")
+    if full_endpoint is not None:
+        validate_endpoint(full_endpoint, allow_http)
+        return full_endpoint
+    validate_endpoint(base_endpoint, allow_http)
+    base: str = base_endpoint
+    while base.endswith("/"):
+        base = base[0:len(base) - 1]
+    suffix: str = "/v1/metrics"
+    if signal == OtlpSignal.Traces:
+        suffix = "/v1/traces"
+    endpoint: str = base + suffix
+    validate_endpoint(endpoint, allow_http)
+    return endpoint
+
+def classify_response(response: HttpResponse) -> ExportResult:
+    status: int = response.status
+    if status == 429 or status == 502 or status == 503 or status == 504:
+        return ExportResult.Failure(ErrorKind.Unavailable, "retryable OTLP HTTP status " + str(status))
+    if status >= 300 and status <= 399:
+        return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP redirect rejected")
+    if status != 200:
+        return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP request rejected")
+    content_type_seen: bool = False
+    for name in response.headers:
+        if name.lower() == "content-type":
+            if content_type_seen or response.headers[name].strip().lower() != PROTOBUF_MEDIA_TYPE:
+                return ExportResult.Failure(ErrorKind.Permanent, "invalid OTLP response content type")
+            content_type_seen = True
+    if not content_type_seen:
+        return ExportResult.Failure(ErrorKind.Permanent, "missing OTLP response content type")
+    return decode_export_response(response.body, MAX_RESPONSE_BYTES)
+
+class OtlpHttpClient:
+    endpoint: str
+    transport: OtlpHttpTransport
+    max_payload_bytes: int
+    request_timeout_ms: int
+
+    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False) -> None:
+        validate_payload_limit(max_payload_bytes)
+        if request_timeout_ms <= 0 or request_timeout_ms > 2147483647:
+            raise TelemetryError("invalid OTLP request timeout")
+        self.endpoint = signal_endpoint(signal, base_endpoint, full_endpoint, allow_http)
+        self.transport = transport
+        self.max_payload_bytes = max_payload_bytes
+        self.request_timeout_ms = request_timeout_ms
+
+    def send(self, payload: str, timeout_ms: int) -> ExportResult:
+        if timeout_ms <= 0:
+            return ExportResult.Failure(ErrorKind.Timeout, "OTLP request deadline exhausted")
+        if nox.strings.byte_len(payload) > self.max_payload_bytes:
+            return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP request exceeds byte limit")
+        if payload == "":
+            return ExportResult.Success
+        response: HttpResponse = HttpResponse(0, "", {})
+        try:
+            response = self.transport.post(self.endpoint, payload, {"Content-Type": PROTOBUF_MEDIA_TYPE, "Accept": PROTOBUF_MEDIA_TYPE}, min(timeout_ms, self.request_timeout_ms))
+        except HttpTimeoutError:
+            return ExportResult.Failure(ErrorKind.Timeout, "OTLP HTTP request timed out")
+        except HttpCapabilityError:
+            return ExportResult.Failure(ErrorKind.Permanent, "OTLP HTTP transport is unavailable on this host")
+        except HttpError:
+            return ExportResult.Failure(ErrorKind.Unavailable, "OTLP HTTP transport failed")
+        return classify_response(response)

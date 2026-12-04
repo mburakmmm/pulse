@@ -50,6 +50,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   diagnostic metrics JSON.
 - Validate the OTLP signal, protobuf encoding and byte budget before a
   request encoder can be used.
+- Add an injectable OTLP/HTTP client with signal routing, deadline and
+  request bounds, redirect rejection and sanitized partial success.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

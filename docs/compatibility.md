@@ -557,6 +557,9 @@ macOS ARM64 and Windows x64.
 
 ## Remaining audit work
 
+- OTLP/HTTP response-size containment during network reads, before the
+  NOX buffered client returns the body.
+
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
 - Real OpenTelemetry Collector integration.
 - Optional gRPC and UDP integration only if Pulse elects to support those exporters.

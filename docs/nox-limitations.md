@@ -424,8 +424,14 @@ design boundaries.
 - Status: `DESIGN-LIMIT`, verified by the 2.2.107 QBE and LLVM HTTP audits.
   The restriction describes `request`; the public API also offers
   `stream` and `stream_upload` for chunked I/O.
-- Pulse behavior: OTLP/HTTP uses POST, positive timeouts, bounded payloads and an
-  explicit redirect/credential policy. Export failures never log full headers/body.
+- Phase 8 evidence on NOX 2.2.126: the public `request` signature has
+  no caller-provided response byte cap. Pulse checks its decoder limit
+  after the complete buffered response returns. Pre-buffer response
+  containment remains open.
+- `HttpTimeoutError` and `HttpCapabilityError` are typed. The stdlib's
+  `_finish_request` dispatch maps other network failures to generic
+  `HttpError`. Pulse sanitizes these failures and classifies them as
+  unavailable. It cannot independently classify TLS handshake failures.
 
 ### NOX-HTTP-004 — Public HTTP server bind address was not configurable
 
@@ -492,6 +498,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 6 — bounded batch retry | No new NOX limitation observed | Injected-clock retry tests and hosted worker retry on QBE and LLVM |
 | Phase 7 — OTLP metrics encoding | `NOX-CAP-PROTOBUF-002` on 2.2.126 | Checker probe and packed-reference decode comparison on QBE and LLVM |
 | Phase 7 — OTLP binary attributes and encoder configuration | No new NOX limitation observed | Public byte indexing smoke probe and independent trace and metrics decode on QBE and LLVM |
+| Phase 8 — OTLP/HTTP transport | `NOX-HTTP-001` on 2.2.126 | Public request signature, typed error mapping and two-backend loopback audit |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

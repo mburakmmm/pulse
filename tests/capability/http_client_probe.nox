@@ -1,8 +1,12 @@
 import nox.http
+import nox.fs
 import nox.os
 import nox.strings
 import nox.test
 from nox.http import HttpError, HttpResponse, HttpTimeoutError
+from core.errors import ErrorKind, ExportResult, export_succeeded
+from otlp.config import OtlpSignal
+from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
 
 def header_value(headers: dict[str, str], wanted: str) -> str:
     normalized: str = wanted.lower()
@@ -67,3 +71,27 @@ try:
 except HttpError as e:
     self_signed_rejected = True
 nox.test.assert_true(self_signed_rejected, "TLS verification rejects an untrusted self-signed endpoint")
+
+otlp_transport: NoxOtlpHttpTransport = NoxOtlpHttpTransport()
+otlp_traces: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, base_url, None, otlp_transport, 65536, 1000, True)
+otlp_metrics: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, base_url, None, otlp_transport, 65536, 1000, True)
+trace_request: str = nox.fs.read_to_string("fixtures/otlp/traces.pb")
+nox.test.assert_true(export_succeeded(otlp_traces.send(trace_request, 1000)), "real trace route receives exact protobuf bytes")
+nox.test.assert_true(export_succeeded(otlp_metrics.send(nox.fs.read_to_string("fixtures/otlp/metrics.pb"), 1000)), "real metric route receives exact protobuf bytes")
+
+otlp_redirect: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-redirect", otlp_transport, 65536, 1000, True)
+match otlp_redirect.send(trace_request, 1000):
+    case ExportResult.Failure(ErrorKind.Permanent, _):
+        nox.test.assert_true(True, "redirect was rejected")
+    case _:
+        nox.test.assert_true(False, "redirect must not send to the target")
+
+otlp_slow: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-slow", otlp_transport, 65536, 1000, True)
+match otlp_slow.send(trace_request, 25):
+    case ExportResult.Failure(ErrorKind.Timeout, _):
+        nox.test.assert_true(True, "slow loopback request timed out")
+    case _:
+        nox.test.assert_true(False, "request deadline must reach the real transport")
+
+otlp_tls: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, self_signed_url, None, otlp_transport, 65536, 1000)
+nox.test.assert_true(not export_succeeded(otlp_tls.send(trace_request, 1000)), "OTLP transport rejects untrusted TLS")

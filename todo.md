@@ -437,21 +437,21 @@ Amaç: Traces ve metrics'i gerçek Collector'a güvenli ve bounded HTTP üzerind
 
 Bağımlılık: `v0.6.0`, `v0.7.0`.
 
-- [ ] Transport abstraction ve injected fake transport.
-- [ ] Base endpoint ile signal-specific endpoint precedence.
-- [ ] `/v1/traces` ve `/v1/metrics` routing.
-- [ ] `application/x-protobuf` real bytes.
+- [x] Transport abstraction ve injected fake transport.
+- [x] Base endpoint ile signal-specific endpoint precedence.
+- [x] `/v1/traces` ve `/v1/metrics` routing.
+- [x] `application/x-protobuf` gövdeleri iki sinyalde gerçek loopback aktarımında bayt bayt doğrulandı.
 - [ ] Header/auth config; diagnostics'te credential redaction.
-- [ ] TLS verification default-on; insecure fallback yok.
-- [ ] Per-request timeout, max payload ve batch constraints.
-- [ ] Success, timeout, invalid response, redirect politikası.
-- [ ] HTTP 429/seçilmiş 5xx retryable; auth/config/media errors permanent.
+- [x] HTTPS varsayılan. Güvenilmeyen TLS sertifikası testte reddedildi. HTTP açık yapılandırma gerektiriyor.
+- [~] İstek timeout ve yük limiti doğrulandı. Batch sınırları ve indirme öncesi yanıt limiti açık.
+- [x] Success, timeout, invalid response ve redirect sonuçları taşıma katmanında sınıflandırılıyor.
+- [x] HTTP 429/502/503/504 retryable. Diğer HTTP hata durumları, yanlış medya türü ve redirect kalıcı hata.
 - [ ] Bounded exponential backoff, bounded jitter, attempts ve elapsed-time budget.
 - [ ] Güvenli `Retry-After` desteği.
-- [ ] Partial success decode ve truthful result.
+- [x] Protobuf partial success reddedilen kayıt sayısına çevriliyor ve yeniden denenebilir sayılmıyor.
 - [ ] Exporter kendi HTTP çağrısını instrument etmiyor.
 - [ ] Compression yalnız gerçek round-trip desteği varsa.
-- [ ] Endpoint validation/SSRF threat model.
+- [~] Endpoint şeması, authority, port ve URL bileşenleri doğrulanıyor. Güven sınırı ve DNS politikası exporter entegrasyonunda açık.
 - [ ] Pinned OpenTelemetry Collector ile real traces integration.
 - [ ] Pinned Collector ile real metrics integration.
 - [ ] Controllable server ile rejection/retry/timeout/partial tests.

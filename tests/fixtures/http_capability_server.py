@@ -42,6 +42,25 @@ class CapabilityHandler(BaseHTTPRequestHandler):
                 pass
 
     def do_POST(self) -> None:
+        if self.path in ("/v1/traces", "/v1/metrics"):
+            signal = self.path.rsplit("/", 1)[1]
+            expected = Path(__file__).resolve().parents[2] / "fixtures" / "otlp" / f"{signal}.pb"
+            matches = (
+                self._read_body() == expected.read_bytes()
+                and self.headers.get("Content-Type") == "application/x-protobuf"
+                and self.headers.get("Accept") == "application/x-protobuf"
+            )
+            self._send(200 if matches else 400, b"", {"Content-Type": "application/x-protobuf"})
+            return
+        if self.path == "/otlp-redirect":
+            self._read_body()
+            self._send(307, b"", {"Location": "/v1/traces"})
+            return
+        if self.path == "/otlp-slow":
+            self._read_body()
+            time.sleep(0.25)
+            self._send(200, b"", {"Content-Type": "application/x-protobuf"})
+            return
         if self.path != "/echo":
             self._send(404, b"not-found")
             return
