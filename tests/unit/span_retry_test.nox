@@ -2,7 +2,7 @@ import nox.test
 from api.context import empty_context
 from api.tracing import Span, SpanSnapshot, Tracer
 from core.clock import TestClock
-from core.errors import ErrorKind, ExportResult, FlushResult, TelemetryError, export_succeeded
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_succeeded
 from core.ids import SequenceIdGenerator
 from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
 from runtime.span_queue import SpanQueueAdmission
@@ -52,6 +52,13 @@ class ScriptedExporter:
         self.ids.append(snapshots[0].context.span_id.value)
         self.clock.advance(0, self.delay_ms * 1000000)
         return reply
+
+class EarlyRetryTiming:
+    def sleep_ms(self, delay_ms: int) -> None:
+        return
+
+    def jitter_ms(self, spread_ms: int) -> int:
+        return 0
 
 def limits(attempt_ms: int, flush_ms: int, retries: int, retry_ms: int) -> RuntimeLimits:
     return RuntimeLimits(2, 8192, 1, 4096, 1, attempt_ms, flush_ms, 1000, retries, retry_ms)
@@ -130,3 +137,37 @@ nox.test.assert_true(flush.on_end(snapshot) == SpanQueueAdmission.Accepted, "que
 nox.test.assert_true(flush.force_flush() == FlushResult.Success, "retry fits the flush deadline")
 nox.test.assert_eq_int(flush_exporter.timeouts[0], 121, "flush caps the first call")
 nox.test.assert_eq_int(flush_exporter.timeouts[1], 21, "flush caps retry by its remaining budget")
+
+hinted_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.RetryAfter(250), ExportResult.Success])
+hinted_timing: FakeRetryTiming = FakeRetryTiming(clock, -20)
+hinted: BatchSpanProcessor = BatchSpanProcessor(hinted_exporter, clock, limits(500, 500, 1, 500), hinted_timing)
+nox.test.assert_true(export_succeeded(attempt(hinted, snapshot)), "hinted retry recovers")
+nox.test.assert_eq_int(hinted_timing.delays[0], 250, "jitter never shortens the receiver delay")
+nox.test.assert_eq_int(hinted_exporter.timeouts[1], 250, "hint is charged to the retry elapsed budget")
+
+short_hint_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.RetryAfter(1), ExportResult.Success])
+short_hint_timing: FakeRetryTiming = FakeRetryTiming(clock)
+short_hint: BatchSpanProcessor = BatchSpanProcessor(short_hint_exporter, clock, limits(500, 500, 1, 500), short_hint_timing)
+nox.test.assert_true(export_succeeded(attempt(short_hint, snapshot)), "small hints allow a bounded retry")
+nox.test.assert_eq_int(short_hint_timing.delays[0], 100, "the local backoff remains a minimum")
+
+blocked_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.RetryAfter(500)])
+blocked_timing: FakeRetryTiming = FakeRetryTiming(clock)
+blocked: BatchSpanProcessor = BatchSpanProcessor(blocked_exporter, clock, limits(500, 500, 1, 500), blocked_timing)
+nox.test.assert_true(blocked.on_end(snapshot) == SpanQueueAdmission.Accepted, "throttled flush queues data")
+nox.test.assert_true(blocked.force_flush() == FlushResult.Failed, "a delay leaving no attempt budget returns failure")
+nox.test.assert_eq_int(len(blocked_timing.delays), 0, "blocked flush never sleeps")
+nox.test.assert_eq_int(len(blocked_exporter.timeouts), 1, "blocked flush never starts a retry")
+
+shutdown_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.RetryAfter(9223372036854775807)])
+shutdown_timing: FakeRetryTiming = FakeRetryTiming(clock)
+closing: BatchSpanProcessor = BatchSpanProcessor(shutdown_exporter, clock, limits(500, 500, 1, 500), shutdown_timing)
+nox.test.assert_true(closing.on_end(snapshot) == SpanQueueAdmission.Accepted, "throttled shutdown queues data")
+nox.test.assert_true(closing.shutdown_with_budget(300) == ShutdownResult.Failed, "shutdown remains bounded by its deadline")
+nox.test.assert_eq_int(len(shutdown_timing.delays), 0, "shutdown never sleeps through a huge hint")
+nox.test.assert_eq_int(closing.queue.owned_bytes, 0, "shutdown releases the throttled lease")
+
+early_exporter: ScriptedExporter = ScriptedExporter(clock, [ExportResult.RetryAfter(250)])
+early: BatchSpanProcessor = BatchSpanProcessor(early_exporter, clock, limits(500, 500, 1, 500), EarlyRetryTiming())
+nox.test.assert_true(not export_succeeded(attempt(early, snapshot)), "early sleeper completion does not bypass the hint")
+nox.test.assert_eq_int(len(early_exporter.timeouts), 1, "the batch is never replayed before the required delay")

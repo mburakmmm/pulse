@@ -61,6 +61,10 @@ class CapabilityHandler(BaseHTTPRequestHandler):
                 return
 
     def do_POST(self) -> None:
+        if self.path == "/otlp-throttled":
+            self._read_body()
+            self._send(429, b"", {"Retry-After": "2"})
+            return
         if self.path == "/otlp-fragmented":
             self._otlp_stream(200, 9, ((b"\x12\x02\x00\xff\x0a\x03", 0), (b"\x08\x80", 0.03), (b"\x01", 0.03)))
             return

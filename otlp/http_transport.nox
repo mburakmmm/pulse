@@ -10,6 +10,7 @@ from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
 from otlp.http_headers import snapshot_request_headers
 from otlp.http_response import decode_export_response
 from otlp.protobuf import validate_payload_limit
+from otlp.retry_after import retry_after_ms
 
 MAX_RESPONSE_BYTES: int = 65536
 RESPONSE_CHUNK_BYTES: int = 8192
@@ -120,11 +121,21 @@ def classify_response_head(status: int, headers: dict[str, str]) -> ExportResult
         return ExportResult.Failure(ErrorKind.Permanent, "missing OTLP response content type")
     return ExportResult.Success
 
-def classify_response(response: HttpResponse) -> ExportResult:
+def classify_response_at(response: HttpResponse, now_ms: int) -> ExportResult:
     head_result: ExportResult = classify_response_head(response.status, response.headers)
+    match head_result:
+        case ExportResult.Failure(ErrorKind.Unavailable, _):
+            delay: int | None = retry_after_ms(response.headers, now_ms)
+            if delay is not None:
+                return ExportResult.RetryAfter(delay)
+        case _:
+            pass
     if not export_succeeded(head_result):
         return head_result
     return decode_export_response(response.body, MAX_RESPONSE_BYTES)
+
+def classify_response(response: HttpResponse) -> ExportResult:
+    return classify_response_at(response, nox.time.now_ms())
 
 class OtlpHttpClient:
     signal: OtlpSignal

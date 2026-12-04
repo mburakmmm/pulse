@@ -455,6 +455,16 @@ design boundaries.
   budget before every read. Tests cover a receiver that continues
   sending fragments while the total budget elapses.
 
+### NOX-HTTP-006 — HTTP response header dictionaries lose repeated identical names
+
+- Status: `DESIGN-LIMIT` on Pulse's NOX `2.2.126` pin.
+- Source evidence: `runtime/stdlib_shims/http_stream.zig` stores each
+  response field in a dictionary keyed by its original name. Repeated
+  fields with the same name and casing become a single dictionary entry.
+- Pulse behavior: differing case variants remain detectable when NOX
+  returns separate entries. A visible duplicate `Retry-After` suppresses
+  automatic retry within the configured budget.
+
 ### NOX-HTTP-004 — Public HTTP server bind address was not configurable
 
 - Status: `CLOSED` for public API availability. NOX 2.2.38 exposes
@@ -523,6 +533,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — OTLP/HTTP transport | `NOX-HTTP-001` on 2.2.126 | Public request signature, typed error mapping and two-backend loopback audit |
 | Phase 8 — bounded OTLP/HTTP response reads | `NOX-HTTP-001` and `NOX-STR-003` on 2.2.126 | Chunked read cap and operation timeout reserve verified with fragmented, oversized and slowly delivered loopback responses |
 | Phase 8 — HTTPS headers and exporter adapters | No new NOX limitation observed | QBE and LLVM unit tests for header validation and span batch / cumulative reader integration |
+| Phase 8 — OTLP Retry-After | `NOX-HTTP-006` on 2.2.126 | Public header dictionary source audit with visible duplicate, HTTP date, saturated delay and budget tests |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

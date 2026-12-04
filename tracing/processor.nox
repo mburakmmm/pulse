@@ -11,6 +11,8 @@ def sanitize_export_result(result: ExportResult, count: int) -> ExportResult:
             if rejected <= 0 or rejected > count:
                 return ExportResult.Failure(ErrorKind.Permanent, "invalid span export response")
             return ExportResult.Partial(rejected, "span exporter rejected records" if rejected > 1 else "span exporter rejected a record")
+        case ExportResult.RetryAfter(delay_ms):
+            return ExportResult.RetryAfter(max(0, delay_ms))
         case ExportResult.Success:
             return ExportResult.Success
 

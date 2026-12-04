@@ -26,6 +26,7 @@ class ExportTransport:
     url: str
     timeout_ms: int
     rejected: int
+    throttle_once: bool
 
     def __init__(self) -> None:
         self.calls = 0
@@ -33,16 +34,35 @@ class ExportTransport:
         self.url = ""
         self.timeout_ms = 0
         self.rejected = 0
+        self.throttle_once = False
 
     def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
         self.calls += 1
         self.body = payload
         self.url = endpoint
         self.timeout_ms = timeout_ms
+        if self.throttle_once:
+            self.throttle_once = False
+            return HttpResponse(503, "", {"Retry-After": "1"})
         reply: str = ""
         if self.rejected > 0:
             reply = nox.bytes.str_from_list([10, 2, 8, self.rejected])
         return HttpResponse(200, reply, {"Content-Type": PROTOBUF_MEDIA_TYPE})
+
+class ExportRetryTiming:
+    clock: TestClock
+    waited: int
+
+    def __init__(self, clock: TestClock) -> None:
+        self.clock = clock
+        self.waited = 0
+
+    def sleep_ms(self, delay_ms: int) -> None:
+        self.waited += delay_ms
+        self.clock.advance(0, delay_ms * 1000000)
+
+    def jitter_ms(self, spread_ms: int) -> int:
+        return 0
 
 def assert_failure(result: ExportResult, expected: ErrorKind) -> None:
     match result:
@@ -121,3 +141,18 @@ assert_failure(metrics.export_metrics(collection), ErrorKind.LimitExceeded)
 nox.test.assert_true(metrics.shutdown() == ShutdownResult.Success, "metric exporter shuts down")
 assert_failure(metrics.export_metrics(collection), ErrorKind.InvalidState)
 nox.test.assert_eq_int(transport.calls, 6, "point limits and lifecycle prevent extra requests")
+
+throttled_transport: ExportTransport = ExportTransport()
+throttled_transport.throttle_once = True
+throttled_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, throttled_transport, 4096, 1500)
+throttled_traces: OtlpHttpSpanExporter = OtlpHttpSpanExporter(throttled_client, clock, 1)
+retry_timing: ExportRetryTiming = ExportRetryTiming(clock)
+retry_batch: BatchSpanProcessor = BatchSpanProcessor(throttled_traces, clock, RuntimeLimits(4, 8192, 1, 4096, 7, 1500, 1600, 1600, 1, 1500), retry_timing)
+nox.test.assert_true(retry_batch.on_end(snapshot) == SpanQueueAdmission.Accepted, "throttled export starts with an admitted span")
+retried: ExportResult | None = retry_batch.poll()
+if retried is None:
+    raise TelemetryError("throttled batch was not attempted")
+nox.test.assert_true(export_succeeded(retried), "OTLP Retry-After reaches the batch scheduler")
+nox.test.assert_eq_int(retry_timing.waited, 1000, "batch waits for the receiver hint")
+nox.test.assert_eq_int(throttled_transport.calls, 2, "receiver backpressure adds exactly one retry")
+nox.test.assert_eq_int(throttled_transport.timeout_ms, 500, "receiver wait reduces the next attempt budget")

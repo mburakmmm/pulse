@@ -1,6 +1,6 @@
 from api.tracing import SpanSnapshot
 from core.clock import Clock
-from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_retryable, export_succeeded
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError, export_retry_after_ms, export_retryable, export_succeeded
 from core.limits import RuntimeLimits
 from exporters.interface import TimedSpanBatchExporter
 from runtime.diagnostics import SpanBatchDiagnostics
@@ -129,7 +129,7 @@ class BatchSpanProcessor:
                 return result
             spread: int = backoff_ms // 5
             offset: int = max(-spread, min(spread, self.retry_timing.jitter_ms(spread)))
-            delay_ms: int = backoff_ms + offset
+            delay_ms: int = max(backoff_ms + offset, export_retry_after_ms(raw))
             if delay_ms >= (total_ns - (finished - started)) // 1000000:
                 return result
             if not wait_retry(self.retry_timing, self.clock, finished, delay_ms, stop_handle):
@@ -137,6 +137,8 @@ class BatchSpanProcessor:
             now = self.clock.monotonic_time_ns()
             if now < finished:
                 return ExportResult.Failure(ErrorKind.InvalidState, "monotonic clock moved backwards")
+            if now - finished < delay_ms * 1000000:
+                return result
             backoff_ms = min(2000, backoff_ms * 2)
             retries_left -= 1
         return result

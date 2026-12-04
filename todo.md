@@ -446,8 +446,8 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] İstek ve yanıt limitleri, per-request zaman bütçesi, span batch sınırı ve metrik nokta sınırı doğrulandı. [Akış CI #48](https://github.com/mburakmmm/pulse/actions/runs/47312732750)
 - [x] Success, timeout, invalid response ve redirect sonuçları taşıma katmanında sınıflandırılıyor.
 - [x] HTTP 429/502/503/504 retryable. Diğer HTTP hata durumları, yanlış medya türü ve redirect kalıcı hata.
-- [ ] Bounded exponential backoff, bounded jitter, attempts ve elapsed-time budget.
-- [ ] Güvenli `Retry-After` desteği.
+- [x] Trace batch processor, OTLP exporter’da sınırlı exponential backoff, jitter, deneme ve elapsed bütçesini uyguluyor.
+- [x] `Retry-After` saniye ve HTTP tarih biçimlerini işliyor. Süre bütçeye sığmıyorsa retry başlamıyor.
 - [x] Protobuf partial success reddedilen kayıt sayısına çevriliyor ve yeniden denenebilir sayılmıyor.
 - [x] Exporter HTTP çağrısı doğrudan NOX taşımasına gidiyor ve framework instrumentation hook’u çağırmıyor.
 - [ ] Compression yalnız gerçek round-trip desteği varsa.

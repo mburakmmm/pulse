@@ -2,9 +2,9 @@ import nox.bytes
 import nox.strings
 import nox.test
 from nox.http import HttpError, HttpResponse, HttpTimeoutError
-from core.errors import ErrorKind, ExportResult, TelemetryError, export_retryable, export_succeeded
+from core.errors import ErrorKind, ExportResult, TelemetryError, export_retry_after_ms, export_retryable, export_succeeded
 from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
-from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient, classify_response, signal_endpoint
+from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient, classify_response, classify_response_at, signal_endpoint
 
 class FakeTransport:
     calls: int
@@ -119,6 +119,26 @@ for status in [429, 502, 503, 504]:
     nox.test.assert_true(export_retryable(classify_response(HttpResponse(status, "provider detail", {}))), "only specified retryable status is transient")
 for status in [202, 204, 301, 307, 400, 401, 415, 500, 501]:
     assert_failure(classify_response(HttpResponse(status, "provider detail", {"Location": "https://other"})), ErrorKind.Permanent)
+
+now_ms: int = 784111776999
+for code in [429, 502, 503, 504]:
+    throttled: ExportResult = classify_response_at(HttpResponse(code, "", {"rEtRy-AfTeR": " \t2 "}), now_ms)
+    nox.test.assert_true(export_retryable(throttled), "retry hint remains a retryable result")
+    nox.test.assert_eq_int(export_retry_after_ms(throttled), 2000, "HTTP seconds become milliseconds")
+future: ExportResult = classify_response_at(HttpResponse(503, "", {"Retry-After": "Sun, 06 Nov 1994 08:49:37 GMT"}), now_ms)
+nox.test.assert_eq_int(export_retry_after_ms(future), 1, "HTTP date preserves a subsecond remaining delay")
+for date in ["Sunday, 06-Nov-94 08:49:37 GMT", "Sun Nov  6 08:49:37 1994"]:
+    legacy: ExportResult = classify_response_at(HttpResponse(503, "", {"Retry-After": date}), now_ms)
+    nox.test.assert_eq_int(export_retry_after_ms(legacy), 1, "legacy HTTP dates preserve the same delay")
+past: ExportResult = classify_response_at(HttpResponse(503, "", {"Retry-After": "Sun, 06 Nov 1994 08:49:37 GMT"}), now_ms + 5)
+nox.test.assert_eq_int(export_retry_after_ms(past), 0, "past dates do not require additional waiting")
+too_large: ExportResult = classify_response_at(HttpResponse(503, "", {"Retry-After": "999999999999999999999999999"}), now_ms)
+nox.test.assert_eq_int(export_retry_after_ms(too_large), 9223372036854775807, "huge delays cannot wrap into early retries")
+duplicate: ExportResult = classify_response_at(HttpResponse(429, "", {"Retry-After": "1", "retry-after": "2"}), now_ms)
+nox.test.assert_eq_int(export_retry_after_ms(duplicate), 9223372036854775807, "visible duplicates cannot cause early retries")
+for value in ["-1", "2.5", "2\r\n", "Sun, 31 Feb 2026 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 UTC"]:
+    assert_failure(classify_response_at(HttpResponse(503, "", {"Retry-After": value}), now_ms), ErrorKind.Unavailable)
+assert_failure(classify_response_at(HttpResponse(401, "", {"Retry-After": "1"}), now_ms), ErrorKind.Permanent)
 assert_failure(classify_response(HttpResponse(200, "", {})), ErrorKind.Permanent)
 assert_failure(classify_response(HttpResponse(200, "", {"content-type": "text/html"})), ErrorKind.Permanent)
 

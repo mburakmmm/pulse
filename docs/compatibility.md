@@ -598,6 +598,15 @@ independently verified the protobuf fixtures and passed the Linux x64,
 Linux ARM64 and Windows x64 core suites for
 `bc463494144555322a46bb1abedadb3a080db5ca`.
 
+## OTLP Retry-After evidence
+
+Pinned NOX 2.2.126 passed QBE and LLVM tests for delay seconds, the three
+HTTP date forms, malformed and overlong values, and safe handling of
+visible duplicate header names. The HTTP loopback audit verified
+`Retry-After` on a real 429 response. Injected transport and clock tests
+cover the span exporter, local jitter, the remaining attempt deadline,
+and flush and shutdown behavior when the receiver delay cannot fit.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

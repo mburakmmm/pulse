@@ -14,6 +14,7 @@ enum ExportResult:
     Success
     Failure(kind: ErrorKind, message: str)
     Partial(rejected: int, message: str)
+    RetryAfter(delay_ms: int)
 
 enum FlushResult:
     Success
@@ -40,5 +41,14 @@ def export_retryable(result: ExportResult) -> bool:
             return True
         case ExportResult.Failure(ErrorKind.Unavailable, _):
             return True
+        case ExportResult.RetryAfter(_):
+            return True
         case _:
             return False
+
+def export_retry_after_ms(result: ExportResult) -> int:
+    match result:
+        case ExportResult.RetryAfter(delay_ms):
+            return max(0, delay_ms)
+        case _:
+            return 0

@@ -56,6 +56,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   before each read. Close the stream on success, rejection and timeout.
 - Add synchronous OTLP/HTTP exporters for timed span batches and
   cumulative metrics, plus explicit, bounded HTTPS headers.
+- Honor OTLP/HTTP `Retry-After` in the bounded span batch retry
+  scheduler. `ExportResult` adds a `RetryAfter(delay_ms)` variant.
+  Exhaustive callers need a branch for it.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

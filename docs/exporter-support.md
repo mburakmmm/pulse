@@ -50,9 +50,13 @@ The built-in transport reads responses in chunks up to 8 KiB. Its
 configurable limit on decoded response bodies defaults to 64 KiB. At
 the limit it reads one extra byte to distinguish EOF from overflow.
 Rejected status and media type responses are classified from the headers.
-HTTP 429, 502, 503 and 504 are retryable. Partial success reports the
-rejected count and omits server text. Retry-After and live Collector
-conformance remain open.
+HTTP 429, 502, 503 and 504 are retryable. `Retry-After` accepts delay
+seconds and HTTP dates, including the RFC 850 and asctime forms. The
+batch processor waits for the greater of the receiver delay and local
+backoff, within the retry, flush and shutdown budgets. Oversized or
+visibly repeated hints suppress retries within those budgets. Malformed
+values use local backoff. Partial success reports the rejected count
+and omits server text. Live Collector conformance remains open.
 
 `OtlpHttpClient` accepts explicit custom headers for HTTPS endpoints.
 It snapshots up to 16 fields and 8 KiB of combined name/value bytes.
@@ -68,7 +72,10 @@ batch records, the metric exporter bounds data points, and both enforce
 the encoded payload cap and charge encoding time against the attempt
 budget. Empty exports skip the HTTP request. Flush and shutdown report
 busy state during an active call. Retry scheduling belongs to the
-caller or span processor.
+caller or span processor. Direct exporters return a typed
+`ExportResult.RetryAfter(delay_ms)` for a receiver hint. Callers can
+read the delay with `core.errors.export_retry_after_ms` and apply
+their own wait and attempt limits.
 
 ## Trace exporter contract
 
