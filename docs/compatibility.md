@@ -712,6 +712,20 @@ The core suite passed on LLVM and QBE across macOS ARM64, Linux x64,
 Linux ARM64 and Windows x64. Prometheus and real Collector conformance
 also passed.
 
+## Independent cumulative metric readers
+
+With NOX 2.2.126 on macOS ARM64, both backends verified that independently
+timed Prometheus and OTLP snapshots share the provider epoch and preserve
+the same counter and histogram totals. The tests cover a late reader,
+clock rollback, a failing exporter, a timed-out collection, detached
+snapshots and a replacement provider with a new epoch.
+Collector 0.166.0 accepted the default wall-clock epoch for LLVM and QBE
+in both identity and gzip modes.
+
+[CI #59](https://github.com/mburakmmm/pulse/actions/runs/47567048475)
+passed all ten jobs for `0c47e100b7fe51391255069dee4eee5bb9f007bb`,
+including both backends on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
