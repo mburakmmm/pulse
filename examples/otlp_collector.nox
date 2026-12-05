@@ -11,7 +11,7 @@ from core.resource import Resource
 from exporters.otlp_http import OtlpHttpMetricExporter, OtlpHttpSpanExporter
 from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
 from metrics.reader import CumulativeMetricReader
-from otlp.config import OtlpSignal
+from otlp.config import OtlpCompression, OtlpSignal
 from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
 from tracing.provider import RecordingTracer, new_recording_tracer_provider
 from tracing.span import RecordingSpan
@@ -33,12 +33,21 @@ def run_example() -> None:
         return
 
     allow_http: bool = endpoint.startswith("http://127.0.0.1:")
+    compression: OtlpCompression = OtlpCompression.Identity
+    try:
+        configured: str = nox.os.getenv("PULSE_OTLP_COMPRESSION")
+        if configured == "gzip":
+            compression = OtlpCompression.Gzip
+        elif configured != "" and configured != "identity":
+            raise TelemetryError("invalid Collector example compression")
+    except OsError:
+        pass
     clock: SystemClock = SystemClock()
     attributes: AttributeLimits = default_attribute_limits()
     resource: Resource = Resource(snapshot_attributes({"service.name": AttributeValue.Text("pulse-collector-example")}, attributes, True))
     transport: NoxOtlpHttpTransport = NoxOtlpHttpTransport()
-    trace_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, endpoint, None, transport, 65536, 5000, allow_http)
-    metric_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, endpoint, None, transport, 65536, 5000, allow_http)
+    trace_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, endpoint, None, transport, 65536, 5000, allow_http, compression=compression)
+    metric_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, endpoint, None, transport, 65536, 5000, allow_http, compression=compression)
     trace_exporter: OtlpHttpSpanExporter = OtlpHttpSpanExporter(trace_client, clock, 2)
     metric_exporter: OtlpHttpMetricExporter = OtlpHttpMetricExporter(metric_client, clock, resource, 8)
     tracer: RecordingTracer = new_recording_tracer_provider(attributes, default_record_limits(), resource).get_recording_tracer("pulse.collector.example", "0.2.0", None)

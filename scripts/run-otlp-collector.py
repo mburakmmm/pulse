@@ -163,14 +163,22 @@ def run_backend(collector: str, compiler: str, backend: str, stage: Path) -> Non
     stage.mkdir()
     binary = stage / "pulse-otlp-example"
     build_probe(compiler, backend, "examples/otlp_collector.nox", binary)
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        env = collector_env(stage, reservation.getsockname()[1])
-    with running_collector(collector, env, stage / "collector.log"):
-        subprocess.run([str(binary)], env=env, check=True, timeout=20)
-    verify_spans(stage / "traces.jsonl")
-    verify_metrics(stage / "metrics.jsonl")
-    print(f"pulse Collector conformance: collector={VERSION} backend={backend} traces=pass metrics=pass", flush=True)
+    for compression in ("identity", "gzip"):
+        capture = stage / compression
+        capture.mkdir()
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            env = collector_env(capture, reservation.getsockname()[1])
+        env["PULSE_OTLP_COMPRESSION"] = compression
+        with running_collector(collector, env, capture / "collector.log"):
+            subprocess.run([str(binary)], env=env, check=True, timeout=20)
+        verify_spans(capture / "traces.jsonl")
+        verify_metrics(capture / "metrics.jsonl")
+        print(
+            f"pulse Collector conformance: collector={VERSION} backend={backend} "
+            f"traces=pass metrics=pass compression={compression}",
+            flush=True,
+        )
 
 
 def await_outage(process: subprocess.Popen, marker: Path) -> None:

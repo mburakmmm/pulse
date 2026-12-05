@@ -231,8 +231,9 @@ design boundaries.
 
 - Status: `CLOSED` for the local byte path on `2.1.64`.
 - Result: `compress_bytes`/`decompress_bytes` and `nox.bytes` round-trip exact bytes.
-- Protocol caveat: OTLP compressed export is not advertised until the Collector
-  integration test verifies headers, payload limits and failure handling.
+- OTLP evidence on NOX 2.2.126: an independent gzip decoder verifies the
+  request header and exact bytes. Collector 0.166.0 accepts both signals
+  after gzip decompression. Tests cover input and wire-size rejection.
 
 ## Code generation regressions
 
@@ -352,6 +353,22 @@ design boundaries.
   to a temporary `.nox` file and run `noxc check`.
 - Pulse containment: the batch queue identifies a lease by its owner token
   and sequence number.
+
+### NOX-TYPE-008 — Enum variants are unavailable as parameter defaults
+
+- Status: `DESIGN-LIMIT`, reproduced on NOX `2.2.126` and `2.2.183`.
+- Reproducer: `noxc check` rejects the default in this declaration with
+  `TypeMismatch` and lists the allowed literal defaults.
+
+  ```nox
+  enum Mode:
+      Identity
+  def choose(mode: Mode = Mode.Identity) -> Mode:
+      return mode
+  ```
+
+- Pulse behavior: the client takes an optional compression enum and
+  resolves `None` to identity inside its constructor.
 
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
@@ -549,6 +566,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — real OTLP/HTTP Collector | No new NOX limitation observed | Collector 0.166.0 JSON file export verifies QBE and LLVM trace and metric payloads |
 | Phase 8 — Collector outage and recovery | No new NOX limitation observed | Two-backend 60-second loopback outage, bounded trace retries, shutdown and real Collector file capture |
 | Phase 8 — Endpoint trust policy | `NOX-HTTP-007` on 2.2.126 and 2.2.183 | Stream signature and checker probes, IP-literal allowlist tests and real loopback export |
+| Phase 8 — OTLP gzip requests | `NOX-TYPE-008` on 2.2.126 and 2.2.183 | Checker probe and two-backend gzip round-trip with independent decoding and Collector 0.166.0 |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

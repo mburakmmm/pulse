@@ -29,6 +29,14 @@ The typed OTLP request encoder accepts traces or cumulative metrics with
 protobuf encoding. Its constructor rejects logs, JSON and invalid byte
 limits. It exposes the validated `application/x-protobuf` media type.
 
+The HTTP client defaults to identity encoding. Use
+`compression=OtlpCompression.Gzip` to send gzip with
+`Content-Encoding: gzip` and the protobuf media type. The configured
+payload limit applies to both the original protobuf bytes and the
+compressed request body. Gzip mode permits a limit up to 4 MiB because
+NOX compresses whole buffers. A body that exceeds either limit fails
+before HTTP I/O. Compression consumes part of the request deadline.
+
 OTLP encodes `AttributeValue.Bytes` as `AnyValue.bytes_value`.
 Diagnostic metric JSON emits `null` for binary attributes. Prometheus
 rejects binary point labels or selected binary Resource labels with a
@@ -84,11 +92,13 @@ The [Collector example](../examples/otlp_collector.nox) exports one
 operation with a parent and child span, a counter, an active-operation
 sum and a latency histogram. Set `PULSE_OTLP_ENDPOINT` to the Collector's
 base HTTP endpoint. The example opts into plain HTTP for the IPv4 loopback
-address and uses HTTPS for other destinations.
+address and uses HTTPS for other destinations. Set
+`PULSE_OTLP_COMPRESSION=gzip` to enable compression for both signals.
 
 Use the pinned, checksum-verified `otelcol` 0.166.0 binary to run the
-isolated loopback test. The harness starts a temporary Collector for each
-NOX backend, shuts it down and validates the Collector's file outputs.
+isolated loopback test. The harness runs both identity and gzip modes
+on each NOX backend, shuts down the Collector and validates its file
+outputs.
 It also holds the Collector endpoint unavailable for at least 60 seconds
 per backend. The trace batch probe checks record and byte limits, reports
 failed flush and shutdown, and delivers a new span from the existing

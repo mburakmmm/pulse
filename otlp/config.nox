@@ -17,6 +17,10 @@ enum OtlpEncoding:
     Protobuf
     Json
 
+enum OtlpCompression:
+    Identity
+    Gzip
+
 class OtlpRequestEncoder:
     signal: OtlpSignal
     max_payload_bytes: int

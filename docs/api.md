@@ -84,6 +84,8 @@ with a span processor or `OtlpHttpMetricExporter` with
 clock and record limit. The metric exporter also takes a Resource.
 For externally selected endpoints, construct the client with
 `endpoint_allowlist` containing the approved complete IP-literal URLs.
+Set `compression=OtlpCompression.Gzip` to compress the HTTP request.
+Identity encoding remains the default.
 
 `exporters.prometheus.render_metrics` maps an immutable cumulative collection to
 bounded Prometheus text exposition `0.0.4`. It covers Counter, UpDownCounter and

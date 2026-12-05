@@ -665,6 +665,15 @@ passed all ten jobs for `38d9bedf937c1603cd140bb9f048c304318e7940`.
 The QBE and LLVM core suites passed on four platforms. The strict
 loopback and live Collector gates also passed.
 
+## OTLP gzip request evidence
+
+With NOX 2.2.126 on macOS ARM64, the HTTP loopback audit decoded gzip
+requests with Python's independent gzip reader and compared both signals
+byte for byte with the pinned protobuf fixtures. Collector 0.166.0 stored
+the expected traces and metrics for both identity and gzip on LLVM and QBE.
+Gzip uses the public whole-buffer API. Pulse limits its protobuf input to
+4 MiB and checks the configured byte budget before and after compression.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

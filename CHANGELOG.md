@@ -65,6 +65,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   verify bounded trace batch retries, queue release, and recovery.
 - Add exact IP-literal OTLP endpoint allowlists and bind each client's
   validated destination before sending headers or payloads.
+- Add opt-in OTLP/HTTP gzip request compression with pre-compression
+  and wire-size limits and a real Collector round-trip test.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

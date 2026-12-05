@@ -1,14 +1,16 @@
 import nox.bytes
+import nox.gzip
 import nox.http
 import nox.ip
 import nox.strings
 import nox.time
 import nox.url
 from nox.http import HttpCapabilityError, HttpError, HttpResponse, HttpStream, HttpTimeoutError
+from nox.gzip import GzipError
 from nox.ip import IpAddress, IpError
 from nox.url import URL, UrlError
 from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
-from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
+from otlp.config import OtlpCompression, OtlpSignal, PROTOBUF_MEDIA_TYPE
 from otlp.http_headers import snapshot_request_headers
 from otlp.http_response import decode_export_response
 from otlp.protobuf import validate_payload_limit
@@ -16,6 +18,7 @@ from otlp.retry_after import retry_after_ms
 
 MAX_RESPONSE_BYTES: int = 65536
 RESPONSE_CHUNK_BYTES: int = 8192
+MAX_GZIP_PAYLOAD_BYTES: int = 4194304
 
 class OtlpResponseLimitError(Exception):
     pass
@@ -168,9 +171,15 @@ class OtlpHttpClient:
     max_payload_bytes: int
     request_timeout_ms: int
     headers: dict[str, str]
+    compression: OtlpCompression
 
-    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False, headers: dict[str, str] | None = None, endpoint_allowlist: list[str] | None = None) -> None:
+    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False, headers: dict[str, str] | None = None, endpoint_allowlist: list[str] | None = None, compression: OtlpCompression | None = None) -> None:
         validate_payload_limit(max_payload_bytes)
+        mode: OtlpCompression = OtlpCompression.Identity
+        if compression is not None:
+            mode = compression
+        if mode == OtlpCompression.Gzip and max_payload_bytes > MAX_GZIP_PAYLOAD_BYTES:
+            raise TelemetryError("OTLP gzip requires a payload limit of at most 4 MiB")
         if request_timeout_ms <= 0 or request_timeout_ms > 2147483647:
             raise TelemetryError("invalid OTLP request timeout")
         self.signal = signal
@@ -182,11 +191,13 @@ class OtlpHttpClient:
         self.transport = transport
         self.max_payload_bytes = max_payload_bytes
         self.request_timeout_ms = request_timeout_ms
+        self.compression = mode
 
     def send(self, payload: str, timeout_ms: int) -> ExportResult:
         if timeout_ms <= 0:
             return ExportResult.Failure(ErrorKind.Timeout, "OTLP request deadline exhausted")
-        if nox.strings.byte_len(payload) > self.max_payload_bytes:
+        payload_bytes: int = nox.strings.byte_len(payload)
+        if payload_bytes > self.max_payload_bytes:
             return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP request exceeds byte limit")
         if payload == "":
             return ExportResult.Success
@@ -198,7 +209,26 @@ class OtlpHttpClient:
             outbound[name] = self.headers[name]
         response: HttpResponse = HttpResponse(0, "", {})
         try:
-            response = self.transport.post(endpoint, payload, outbound, min(timeout_ms, self.request_timeout_ms))
+            timeout: int = min(timeout_ms, self.request_timeout_ms)
+            body: str = payload
+            if self.compression == OtlpCompression.Gzip:
+                if payload_bytes > MAX_GZIP_PAYLOAD_BYTES:
+                    return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP gzip input exceeds 4 MiB")
+                started: int = nox.time.monotonic_ns()
+                compressed: list[int] = nox.gzip.compress_bytes(nox.bytes.list_from_str(payload))
+                if len(compressed) > self.max_payload_bytes:
+                    return ExportResult.Failure(ErrorKind.LimitExceeded, "compressed OTLP request exceeds byte limit")
+                body = nox.bytes.str_from_list(compressed)
+                outbound["Content-Encoding"] = "gzip"
+                finished: int = nox.time.monotonic_ns()
+                if started < 0 or finished < started:
+                    return ExportResult.Failure(ErrorKind.InvalidState, "invalid OTLP monotonic clock")
+                timeout = (timeout * 1000000 - (finished - started)) // 1000000
+                if timeout <= 0:
+                    return ExportResult.Failure(ErrorKind.Timeout, "OTLP request deadline exhausted during compression")
+            response = self.transport.post(endpoint, body, outbound, timeout)
+        except GzipError:
+            return ExportResult.Failure(ErrorKind.Permanent, "OTLP gzip compression failed")
         except HttpTimeoutError:
             return ExportResult.Failure(ErrorKind.Timeout, "OTLP HTTP request timed out")
         except OtlpResponseLimitError:

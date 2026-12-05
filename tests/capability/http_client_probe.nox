@@ -6,7 +6,7 @@ import nox.test
 import nox.time
 from nox.http import HttpError, HttpResponse, HttpTimeoutError
 from core.errors import ErrorKind, ExportResult, export_retry_after_ms, export_succeeded
-from otlp.config import OtlpSignal
+from otlp.config import OtlpCompression, OtlpSignal
 from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
 
 def header_value(headers: dict[str, str], wanted: str) -> str:
@@ -89,6 +89,10 @@ otlp_metrics: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, base_url, None
 trace_request: str = nox.fs.read_to_string("fixtures/otlp/traces.pb")
 nox.test.assert_true(export_succeeded(otlp_traces.send(trace_request, 1000)), "real trace route receives exact protobuf bytes")
 nox.test.assert_true(export_succeeded(otlp_metrics.send(nox.fs.read_to_string("fixtures/otlp/metrics.pb"), 1000)), "real metric route receives exact protobuf bytes")
+gzip_traces: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, base_url + "/gzip", None, otlp_transport, 65536, 1000, True, compression=OtlpCompression.Gzip)
+gzip_metrics: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, base_url + "/gzip", None, otlp_transport, 65536, 1000, True, compression=OtlpCompression.Gzip)
+nox.test.assert_true(export_succeeded(gzip_traces.send(trace_request, 1000)), "independent gzip decoder verifies trace request bytes")
+nox.test.assert_true(export_succeeded(gzip_metrics.send(nox.fs.read_to_string("fixtures/otlp/metrics.pb"), 1000)), "independent gzip decoder verifies metrics request bytes")
 
 otlp_redirect: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-redirect", otlp_transport, 65536, 1000, True)
 expect_otlp_failure(otlp_redirect.send(trace_request, 1000), ErrorKind.Permanent, "redirect")

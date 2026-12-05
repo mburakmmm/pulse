@@ -1,9 +1,10 @@
 import nox.bytes
+import nox.gzip
 import nox.strings
 import nox.test
 from nox.http import HttpError, HttpResponse, HttpTimeoutError
 from core.errors import ErrorKind, ExportResult, TelemetryError, export_retry_after_ms, export_retryable, export_succeeded
-from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
+from otlp.config import OtlpCompression, OtlpSignal, PROTOBUF_MEDIA_TYPE
 from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient, classify_response, classify_response_at, signal_endpoint
 
 class FakeTransport:
@@ -13,6 +14,7 @@ class FakeTransport:
     failure: int
     response: HttpResponse
     authorization: str
+    expect_gzip: bool
 
     def __init__(self) -> None:
         self.calls = 0
@@ -21,6 +23,7 @@ class FakeTransport:
         self.failure = 0
         self.response = HttpResponse(200, "", {"content-type": PROTOBUF_MEDIA_TYPE})
         self.authorization = ""
+        self.expect_gzip = False
 
     def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
         self.calls += 1
@@ -28,8 +31,13 @@ class FakeTransport:
         self.timeout_ms = timeout_ms
         nox.test.assert_eq_str(headers["Content-Type"], PROTOBUF_MEDIA_TYPE, "protobuf request media type")
         nox.test.assert_eq_str(headers["Accept"], PROTOBUF_MEDIA_TYPE, "protobuf response media type")
-        nox.test.assert_eq_int(nox.strings.byte_at(payload, 1), 0, "transport receives embedded NUL")
-        nox.test.assert_eq_int(nox.strings.byte_at(payload, 2), 255, "transport receives high byte")
+        body: str = payload
+        if self.expect_gzip:
+            nox.test.assert_eq_str(headers["Content-Encoding"], "gzip", "compressed requests announce gzip")
+            body = nox.bytes.str_from_list(nox.gzip.decompress_bytes(nox.bytes.list_from_str(payload)))
+        else:
+            nox.test.assert_true(not "Content-Encoding" in headers, "identity requests omit content encoding")
+        nox.test.assert_eq_str(body, nox.bytes.str_from_list([65, 0, 255, 66]), "transport keeps all protobuf bytes")
         if "authorization" in headers:
             self.authorization = headers["authorization"]
             headers["authorization"] = "transport mutation"
@@ -96,6 +104,7 @@ expect_invalid_headers("https://collector", {"Authorization": "x", "authorizatio
 expect_invalid_headers("https://collector", {"content-TYPE": "application/json"})
 expect_invalid_headers("https://collector", {"Host": "other"})
 expect_invalid_headers("https://collector", {"Transfer-Encoding": "chunked"})
+expect_invalid_headers("https://collector", {"CONTENT-ENCODING": "gzip"})
 expect_invalid_headers("https://collector", {"Authorization": nox.strings.repeat("T", 4097)})
 secret_headers: dict[str, str] = {"Authorization": "credential-sentinel", "X-Tenant-ID": "pulse"}
 auth_fake: FakeTransport = FakeTransport()
@@ -127,6 +136,24 @@ allowed_routes[0] = "https://192.0.2.11:4318/v1/traces"
 nox.test.assert_true(export_succeeded(restricted.send(payload, 100)), "allowlisted IPv4 reaches the transport")
 nox.test.assert_eq_str(restricted_transport.endpoint, "https://192.0.2.10:4318/v1/traces", "allowlist mutation cannot change the validated endpoint")
 nox.test.assert_true(export_succeeded(ipv6.send(payload, 100)), "allowlisted IPv6 reaches the transport")
+
+gzip_transport: FakeTransport = FakeTransport()
+gzip_transport.expect_gzip = True
+compressed: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, gzip_transport, 64, 100, compression=OtlpCompression.Gzip)
+nox.test.assert_true(export_succeeded(compressed.send("", 100)), "empty gzip export is a no-op")
+nox.test.assert_eq_int(gzip_transport.calls, 0, "empty gzip export does not send a header")
+nox.test.assert_true(export_succeeded(compressed.send(payload, 100)), "gzip preserves the binary request")
+nox.test.assert_true(gzip_transport.timeout_ms > 0 and gzip_transport.timeout_ms <= 100, "gzip counts against the send deadline")
+tiny_gzip: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, gzip_transport, 4, 100, compression=OtlpCompression.Gzip)
+assert_failure(tiny_gzip.send(payload + "B", 100), ErrorKind.LimitExceeded)
+assert_failure(tiny_gzip.send(payload, 100), ErrorKind.LimitExceeded)
+nox.test.assert_eq_int(gzip_transport.calls, 1, "neither an oversized input nor expanded wire body is sent")
+excess_gzip_budget: bool = False
+try:
+    OtlpHttpClient(OtlpSignal.Traces, "https://collector", None, gzip_transport, 4194305, 100, compression=OtlpCompression.Gzip)
+except TelemetryError:
+    excess_gzip_budget = True
+nox.test.assert_true(excess_gzip_budget, "gzip working buffer has a validated upper bound")
 assert_failure(client.send(payload, 0), ErrorKind.Timeout)
 assert_failure(client.send(payload + "B", 90), ErrorKind.LimitExceeded)
 nox.test.assert_true(export_succeeded(client.send("", 90)), "empty request succeeds without network activity")

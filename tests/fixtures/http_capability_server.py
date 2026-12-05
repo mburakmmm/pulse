@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import gzip
+import io
 import socketserver
 import ssl
 import sys
@@ -86,11 +87,21 @@ class CapabilityHandler(BaseHTTPRequestHandler):
         if self.path == "/otlp-slow-error":
             self._otlp_stream(503, 1, ((b"A", 2),))
             return
-        if self.path in ("/v1/traces", "/v1/metrics"):
+        if self.path in ("/v1/traces", "/v1/metrics", "/gzip/v1/traces", "/gzip/v1/metrics"):
             signal = self.path.rsplit("/", 1)[1]
-            expected = Path(__file__).resolve().parents[2] / "fixtures" / "otlp" / f"{signal}.pb"
+            expected = (Path(__file__).resolve().parents[2] / "fixtures" / "otlp" / f"{signal}.pb").read_bytes()
+            body = self._read_body()
+            coding = self.headers.get("Content-Encoding")
+            if self.path.startswith("/gzip/") and coding == "gzip":
+                try:
+                    with gzip.GzipFile(fileobj=io.BytesIO(body)) as compressed:
+                        body = compressed.read(len(expected) + 1)
+                except (OSError, EOFError):
+                    self._send(400, b"")
+                    return
             matches = (
-                self._read_body() == expected.read_bytes()
+                body == expected
+                and coding == ("gzip" if self.path.startswith("/gzip/") else None)
                 and self.headers.get("Content-Type") == "application/x-protobuf"
                 and self.headers.get("Accept") == "application/x-protobuf"
             )
