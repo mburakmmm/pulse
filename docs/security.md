@@ -1,7 +1,7 @@
 # Security and privacy baseline
 
-Phase 4 adds local trace snapshots to bounded metrics and Prometheus rendering.
-Applications own their listeners. OTLP export remains open.
+Pulse exports bounded metrics and traces. Applications own their
+listeners and choose OTLP destinations.
 
 ## Default-deny data policy
 
@@ -30,6 +30,27 @@ Applications supply their own safe values for general-purpose attributes.
   bounds configured paths/request targets, emits `nosniff` and returns generic
   renderer failures without internal details.
 - Native code has operating-system authority; no NNI is approved without an ADR.
+
+## OTLP endpoint and DNS policy
+
+Treat the configured Collector endpoint and its headers as application
+configuration. For a destination influenced by external input, give
+`OtlpHttpClient` an `endpoint_allowlist` populated from trusted settings.
+Each entry is a complete URL with a canonical IPv4 or bracketed IPv6
+literal. Pulse checks the final signal endpoint against the list after
+applying endpoint precedence and before any HTTP call. The match covers
+the scheme, address, port and path. Use separate allowlists and client
+instances for credential sets with different trust boundaries.
+
+The literal-only allowlist keeps DNS names out of externally selected
+destinations. With a trusted hostname, NOX resolves DNS during stream
+opening. The deploying application owns the DNS trust boundary and
+network egress policy for that mode. A fully trusted injected transport
+also owns its connection routing.
+
+Redirects fail permanently. An existing client's endpoint is bound at
+construction. Create a new client to change the endpoint or credentials.
+Plain HTTP requires explicit opt-in, and custom headers require HTTPS.
 
 ## Required malicious-input coverage
 

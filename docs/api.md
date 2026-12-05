@@ -82,6 +82,8 @@ for an HTTPS collector. Use `exporters.otlp_http.OtlpHttpSpanExporter`
 with a span processor or `OtlpHttpMetricExporter` with
 `CumulativeMetricReader.collect_and_export`. Both take an explicit
 clock and record limit. The metric exporter also takes a Resource.
+For externally selected endpoints, construct the client with
+`endpoint_allowlist` containing the approved complete IP-literal URLs.
 
 `exporters.prometheus.render_metrics` maps an immutable cumulative collection to
 bounded Prometheus text exposition `0.0.4`. It covers Counter, UpDownCounter and

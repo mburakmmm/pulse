@@ -63,6 +63,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
   with the pinned OpenTelemetry Collector 0.166.0 distribution.
 - Exercise a 60-second Collector outage with real HTTP attempts and
   verify bounded trace batch retries, queue release, and recovery.
+- Add exact IP-literal OTLP endpoint allowlists and bind each client's
+  validated destination before sending headers or payloads.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

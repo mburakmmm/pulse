@@ -63,6 +63,14 @@ def expect_invalid_headers(endpoint: str, headers: dict[str, str]) -> None:
         rejected = True
     nox.test.assert_true(rejected, "invalid headers are rejected at construction")
 
+def expect_disallowed_endpoint(base: str, full: str | None, allowed: list[str], transport: FakeTransport) -> None:
+    rejected: bool = False
+    try:
+        OtlpHttpClient(OtlpSignal.Traces, base, full, transport, 16, 100, False, None, allowed)
+    except TelemetryError:
+        rejected = True
+    nox.test.assert_true(rejected, "invalid destination is rejected at construction")
+
 for endpoint in ["http://collector", "https://", "https://@collector", "https://secret@collector", "https://collector:65536", "https://collector/?token=secret", "https://collector/#", "https://collector\\blocked", "https://collector\r\n"]:
     assert_invalid_endpoint(endpoint)
 
@@ -101,6 +109,24 @@ nox.test.assert_eq_str(auth_fake.authorization, "credential-sentinel", "caller m
 auth_fake.failure = 2
 assert_failure(auth_client.send(payload, 100), ErrorKind.Unavailable)
 nox.test.assert_eq_str(auth_fake.authorization, "credential-sentinel", "transport mutation cannot change validated headers")
+auth_client.endpoint = "https://other/v1/traces"
+assert_failure(auth_client.send(payload, 100), ErrorKind.InvalidState)
+nox.test.assert_eq_int(auth_fake.calls, 2, "endpoint mutation cannot forward credentials")
+
+restricted_transport: FakeTransport = FakeTransport()
+allowed_routes: list[str] = ["https://192.0.2.10:4318/v1/traces", "https://[::1]:4318/v1/traces"]
+restricted: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://192.0.2.10:4318", None, restricted_transport, 4, 100, False, None, allowed_routes)
+ipv6: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "https://[::1]:4318", None, restricted_transport, 4, 100, False, None, allowed_routes)
+for destination in ["https://192.0.2.11:4318/v1/traces", "https://192.0.2.10:4319/v1/traces", "https://192.0.2.10:4318/custom"]:
+    expect_disallowed_endpoint("https://192.0.2.10:4318", destination, allowed_routes, restricted_transport)
+for untrusted in ["https://collector.example", "https://192.000.2.10", "https://[not-ip]"]:
+    expect_disallowed_endpoint(untrusted, None, [untrusted + "/v1/traces"], restricted_transport)
+expect_disallowed_endpoint("https://192.0.2.10:4318", None, [], restricted_transport)
+nox.test.assert_eq_int(restricted_transport.calls, 0, "policy violations have no network side effects")
+allowed_routes[0] = "https://192.0.2.11:4318/v1/traces"
+nox.test.assert_true(export_succeeded(restricted.send(payload, 100)), "allowlisted IPv4 reaches the transport")
+nox.test.assert_eq_str(restricted_transport.endpoint, "https://192.0.2.10:4318/v1/traces", "allowlist mutation cannot change the validated endpoint")
+nox.test.assert_true(export_succeeded(ipv6.send(payload, 100)), "allowlisted IPv6 reaches the transport")
 assert_failure(client.send(payload, 0), ErrorKind.Timeout)
 assert_failure(client.send(payload + "B", 90), ErrorKind.LimitExceeded)
 nox.test.assert_true(export_succeeded(client.send("", 90)), "empty request succeeds without network activity")

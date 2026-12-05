@@ -465,6 +465,19 @@ design boundaries.
   returns separate entries. A visible duplicate `Retry-After` suppresses
   automatic retry within the configured budget.
 
+### NOX-HTTP-007 — Streaming HTTP has no destination IP pin
+
+- Status: `DESIGN-LIMIT` on Pulse's NOX `2.2.126` pin and the installed
+  NOX `2.2.183` at `df89fe2665cb2f1357a23b6b0e45303519d54503`.
+- Evidence: the public `nox.http.request` exposes `connect_ip`.
+  Passing that named argument to `nox.http.stream` reports
+  `ArgumentCountMismatch` on both compilers. The pinned stream opens
+  a connection by URL and uses the NOX dialer's direct IP literal path
+  for literal hosts.
+- Pulse behavior: OTLP keeps bounded streamed reads and offers an exact
+  IP-literal endpoint allowlist. Trusted hostnames use the application's
+  DNS and egress policy.
+
 ### NOX-HTTP-004 — Public HTTP server bind address was not configurable
 
 - Status: `CLOSED` for public API availability. NOX 2.2.38 exposes
@@ -535,6 +548,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — OTLP Retry-After | `NOX-HTTP-006` on 2.2.126 | Public header dictionary source audit with visible duplicate, HTTP date, saturated delay and budget tests |
 | Phase 8 — real OTLP/HTTP Collector | No new NOX limitation observed | Collector 0.166.0 JSON file export verifies QBE and LLVM trace and metric payloads |
 | Phase 8 — Collector outage and recovery | No new NOX limitation observed | Two-backend 60-second loopback outage, bounded trace retries, shutdown and real Collector file capture |
+| Phase 8 — Endpoint trust policy | `NOX-HTTP-007` on 2.2.126 and 2.2.183 | Stream signature and checker probes, IP-literal allowlist tests and real loopback export |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

@@ -1,9 +1,11 @@
 import nox.bytes
 import nox.http
+import nox.ip
 import nox.strings
 import nox.time
 import nox.url
 from nox.http import HttpCapabilityError, HttpError, HttpResponse, HttpStream, HttpTimeoutError
+from nox.ip import IpAddress, IpError
 from nox.url import URL, UrlError
 from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
 from otlp.config import OtlpSignal, PROTOBUF_MEDIA_TYPE
@@ -104,6 +106,27 @@ def signal_endpoint(signal: OtlpSignal, base_endpoint: str, full_endpoint: str |
     validate_endpoint(endpoint, allow_http)
     return endpoint
 
+def validate_allowed_endpoint(endpoint: str, allowed_endpoints: list[str]) -> None:
+    if len(allowed_endpoints) == 0 or len(allowed_endpoints) > 32:
+        raise TelemetryError("invalid OTLP endpoint allowlist size")
+    matched: bool = False
+    for allowed in allowed_endpoints:
+        validate_endpoint(allowed, True)
+        parsed: URL = nox.url.parse(allowed)
+        try:
+            address: IpAddress = nox.ip.parse(parsed.host)
+            literal: str = address.text()
+            if address.version == 6:
+                literal = "[" + literal + "]"
+            if parsed.host != literal:
+                raise TelemetryError("OTLP endpoint allowlist requires canonical IP literals")
+        except IpError:
+            raise TelemetryError("OTLP endpoint allowlist requires canonical IP literals")
+        if endpoint == allowed:
+            matched = True
+    if not matched:
+        raise TelemetryError("OTLP endpoint is outside the allowlist")
+
 def classify_response_head(status: int, headers: dict[str, str]) -> ExportResult:
     if status == 429 or status == 502 or status == 503 or status == 504:
         return ExportResult.Failure(ErrorKind.Unavailable, "retryable OTLP HTTP status " + str(status))
@@ -140,17 +163,21 @@ def classify_response(response: HttpResponse) -> ExportResult:
 class OtlpHttpClient:
     signal: OtlpSignal
     endpoint: str
+    _configured_endpoint: str
     transport: OtlpHttpTransport
     max_payload_bytes: int
     request_timeout_ms: int
     headers: dict[str, str]
 
-    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False, headers: dict[str, str] | None = None) -> None:
+    def __init__(self, signal: OtlpSignal, base_endpoint: str, full_endpoint: str | None, transport: OtlpHttpTransport, max_payload_bytes: int, request_timeout_ms: int, allow_http: bool = False, headers: dict[str, str] | None = None, endpoint_allowlist: list[str] | None = None) -> None:
         validate_payload_limit(max_payload_bytes)
         if request_timeout_ms <= 0 or request_timeout_ms > 2147483647:
             raise TelemetryError("invalid OTLP request timeout")
         self.signal = signal
         self.endpoint = signal_endpoint(signal, base_endpoint, full_endpoint, allow_http)
+        if endpoint_allowlist is not None:
+            validate_allowed_endpoint(self.endpoint, endpoint_allowlist)
+        self._configured_endpoint = self.endpoint
         self.headers = snapshot_request_headers(headers, self.endpoint)
         self.transport = transport
         self.max_payload_bytes = max_payload_bytes
@@ -163,12 +190,15 @@ class OtlpHttpClient:
             return ExportResult.Failure(ErrorKind.LimitExceeded, "OTLP request exceeds byte limit")
         if payload == "":
             return ExportResult.Success
+        endpoint: str = self.endpoint
+        if endpoint != self._configured_endpoint:
+            return ExportResult.Failure(ErrorKind.InvalidState, "OTLP endpoint changed after validation")
         outbound: dict[str, str] = {}
         for name in self.headers:
             outbound[name] = self.headers[name]
         response: HttpResponse = HttpResponse(0, "", {})
         try:
-            response = self.transport.post(self.endpoint, payload, outbound, min(timeout_ms, self.request_timeout_ms))
+            response = self.transport.post(endpoint, payload, outbound, min(timeout_ms, self.request_timeout_ms))
         except HttpTimeoutError:
             return ExportResult.Failure(ErrorKind.Timeout, "OTLP HTTP request timed out")
         except OtlpResponseLimitError:

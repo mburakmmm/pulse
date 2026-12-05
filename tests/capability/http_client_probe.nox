@@ -84,7 +84,7 @@ except HttpError as e:
 nox.test.assert_true(self_signed_rejected, "TLS verification rejects an untrusted self-signed endpoint")
 
 otlp_transport: NoxOtlpHttpTransport = NoxOtlpHttpTransport()
-otlp_traces: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, base_url, None, otlp_transport, 65536, 1000, True)
+otlp_traces: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, base_url, None, otlp_transport, 65536, 1000, True, None, [base_url + "/v1/traces"])
 otlp_metrics: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, base_url, None, otlp_transport, 65536, 1000, True)
 trace_request: str = nox.fs.read_to_string("fixtures/otlp/traces.pb")
 nox.test.assert_true(export_succeeded(otlp_traces.send(trace_request, 1000)), "real trace route receives exact protobuf bytes")

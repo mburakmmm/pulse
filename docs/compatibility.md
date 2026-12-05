@@ -652,6 +652,14 @@ The [full CI workflow](https://github.com/mburakmmm/pulse/actions/runs/475225506
 passed all ten jobs for `1f7edcb633067e381137acd9d2338a8689a8da82`,
 including core suites on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
 
+## OTLP endpoint allowlist evidence
+
+On pinned NOX 2.2.126, QBE and LLVM passed exact IPv4 and IPv6 URL
+matching, route and port mismatch rejection, hostname rejection,
+and prevention of credential forwarding after endpoint mutation.
+The real loopback transport probe uses the strict allowlist for
+the trace endpoint.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
