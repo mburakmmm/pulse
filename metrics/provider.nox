@@ -10,10 +10,11 @@ from metrics.cardinality import MetricBudget
 from metrics.collection_gate import MetricCollectionGate
 from metrics.counter_storage import CounterStorage, CounterStorageSnapshot
 from metrics.histogram_storage import HistogramStorage, HistogramStorageSnapshot
-from metrics.instruments import InstrumentDescriptor, InstrumentKind, InstrumentRegistry
+from metrics.instruments import InstrumentDescriptor, InstrumentKind, InstrumentRegistry, RegistrationResult
 from metrics.model import MetricCollection, MetricData, MetricSnapshot, snapshot_descriptor, snapshot_scope
 from metrics.updown_storage import UpDownStorage, UpDownStorageSnapshot
 from metrics.views import MetricView, MetricViewSet
+from runtime.diagnostics import MetricDiagnostics
 
 def default_histogram_boundaries() -> list[float]:
     return [0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 250.0, 500.0, 750.0, 1000.0, 2500.0, 5000.0, 7500.0, 10000.0]
@@ -135,7 +136,7 @@ class RecordingMeter(Meter):
                 return NoopCounter()
             storage: CounterStorage = CounterStorage(self.attribute_limits, self.metric_limits, self.budget, view.attribute_keys)
             self.counter_storages[key] = storage
-            self.registry.commit(descriptor)
+            self.commit_descriptor(descriptor)
             return RecordingCounter(storage, self.gate)
         finally:
             self.gate.unlock()
@@ -153,7 +154,7 @@ class RecordingMeter(Meter):
                 return NoopUpDownCounter()
             storage: UpDownStorage = UpDownStorage(self.attribute_limits, self.metric_limits, self.budget, view.attribute_keys)
             self.updown_storages[key] = storage
-            self.registry.commit(descriptor)
+            self.commit_descriptor(descriptor)
             return RecordingUpDownCounter(storage, self.gate)
         finally:
             self.gate.unlock()
@@ -177,10 +178,17 @@ class RecordingMeter(Meter):
                 boundaries = default_histogram_boundaries()
             storage: HistogramStorage = HistogramStorage(self.attribute_limits, self.metric_limits, self.record_limits, self.budget, boundaries, view.attribute_keys)
             self.histogram_storages[key] = storage
-            self.registry.commit(descriptor)
+            self.commit_descriptor(descriptor)
             return RecordingHistogram(storage, self.gate)
         finally:
             self.gate.unlock()
+
+    def commit_descriptor(self, descriptor: InstrumentDescriptor) -> None:
+        match self.registry.commit(descriptor):
+            case RegistrationResult.Conflict(_key):
+                self.budget.note_registration_conflict()
+            case _:
+                pass
 
     def counter_snapshot(self, name: str, unit: str, description: str) -> CounterStorageSnapshot:
 
@@ -265,6 +273,13 @@ class SingleOwnerMeterProvider(MeterProvider):
             meter: RecordingMeter = RecordingMeter(scope, self.attribute_limits, self.metric_limits, self.record_limits, self.budget, self.gate, self._views)
             self.meters[key] = meter
             return meter
+        finally:
+            self.gate.unlock()
+
+    def diagnostics_snapshot(self) -> MetricDiagnostics:
+        self.gate.acquire()
+        try:
+            return self.budget.diagnostics_snapshot()
         finally:
             self.gate.unlock()
 

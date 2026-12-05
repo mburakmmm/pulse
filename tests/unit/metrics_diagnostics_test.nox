@@ -1,0 +1,83 @@
+import nox.strings
+import nox.test
+from api.metrics import Counter, Histogram, UpDownCounter
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import ErrorKind, ExportResult, TelemetryError
+from core.limits import MetricLimits, default_attribute_limits, default_record_limits
+from exporters.interface import MetricExporter
+from exporters.prometheus import render_metrics
+from metrics.aggregator import MAX_INT
+from metrics.cardinality import METRIC_OVERFLOW_ATTRIBUTE, add_diagnostic_count
+from metrics.model import MetricCollection
+from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader
+from metrics.views import MetricView
+from runtime.diagnostics import MetricDiagnostics
+
+class DiagnosticReadingExporter(MetricExporter):
+    provider: SingleOwnerMeterProvider
+    calls: int
+
+    def __init__(self, provider: SingleOwnerMeterProvider) -> None:
+        self.provider = provider
+        self.calls = 0
+
+    def export_metrics(self, collection: MetricCollection) -> ExportResult:
+        self.calls += 1
+        nox.test.assert_eq_int(len(collection.metrics), 3, "export receives only recorded instruments")
+        nox.test.assert_eq_int(self.provider.diagnostics_snapshot().overflow_measurements, 3, "exporter can read diagnostics without re-entry")
+        return ExportResult.Failure(ErrorKind.Permanent, "test exporter failure")
+
+limits: MetricLimits = MetricLimits(2, 12, 1048576, 1023)
+views: list[MetricView] = [MetricView("excluded", drop=True)]
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), limits, default_record_limits(), views=views)
+empty: MetricDiagnostics = provider.diagnostics_snapshot()
+nox.test.assert_eq_int(empty.dropped_attributes, 0, "a new provider has no dropped attributes")
+nox.test.assert_eq_int(empty.overflow_measurements, 0, "a new provider has no overflow observations")
+nox.test.assert_eq_int(empty.registration_conflicts, 0, "a new provider has no registration conflicts")
+meter: RecordingMeter = provider.get_recording_meter("app", None, None)
+counter: Counter = meter.create_counter("requests", "1", "requests")
+counter.add(1, {METRIC_OVERFLOW_ATTRIBUTE: AttributeValue.Boolean(True), "route": AttributeValue.Text("regular")})
+nox.test.assert_eq_int(provider.diagnostics_snapshot().overflow_measurements, 0, "a caller cannot forge an overflow route")
+counter.add(2, {METRIC_OVERFLOW_ATTRIBUTE: AttributeValue.Boolean(False), "route": AttributeValue.Text("regular")})
+nox.test.assert_eq_int(len(meter.counter_snapshot("requests", "1", "requests").points), 1, "the reserved key cannot create a user series")
+counter.add(4, {"route": AttributeValue.Text("overflow"), "authorization": AttributeValue.Text("diagnostic-secret")})
+
+other: RecordingMeter = provider.get_recording_meter("other", None, None)
+active: UpDownCounter = other.create_up_down_counter("active", "1", "active")
+active.add(3, {"route": AttributeValue.Text("regular")})
+active.add(-2, {"route": AttributeValue.Text("overflow"), "user.id": AttributeValue.Text("private-user")})
+latency: Histogram = other.create_histogram("latency", "ms", "latency")
+latency.record(5.0, {"route": AttributeValue.Text("regular")})
+latency.record(10.0, {"route": AttributeValue.Text("overflow"), "cookie": AttributeValue.Text("private-cookie")})
+other.create_counter("excluded", "1", "disabled by view").add(1, {"password": AttributeValue.Text("secret")})
+
+before: MetricDiagnostics = provider.diagnostics_snapshot()
+nox.test.assert_eq_int(before.overflow_measurements, 3, "all instrument kinds contribute to provider overflow counters")
+nox.test.assert_eq_int(before.dropped_attributes, 5, "provider counts reserved and private attributes across scopes")
+nox.test.assert_eq_int(before.registration_conflicts, 0, "ordinary registrations create no conflicts")
+nox.test.assert_eq_int(empty.dropped_attributes, 0, "read snapshots do not alias the live counters")
+before.dropped_attributes = MAX_INT
+nox.test.assert_eq_int(provider.diagnostics_snapshot().dropped_attributes, 5, "mutating a diagnostic snapshot cannot affect provider counters")
+
+scrape: str = render_metrics(provider.collection_snapshot(100, 100), 4096)
+nox.test.assert_true(nox.strings.contains(scrape, "requests_total{otel_metric_overflow=\"true\"} 4"), "real overflow points remain user telemetry")
+nox.test.assert_true(not nox.strings.contains(scrape, "registration_conflicts") and not nox.strings.contains(scrape, "diagnostic-secret"), "the scrape omits SDK counters and private values")
+reader: CumulativeMetricReader = CumulativeMetricReader(TestClock(100, 0))
+exporter: DiagnosticReadingExporter = DiagnosticReadingExporter(provider)
+match reader.collect_and_export(provider, exporter):
+    case ExportResult.Failure(ErrorKind.Permanent, _):
+        pass
+    case _:
+        nox.test.assert_true(False, "failed export returns its original result")
+nox.test.assert_eq_int(exporter.calls, 1, "diagnostic reads and a failed export do not schedule another export")
+
+meter.create_counter("REQUESTS", "1", "requests")
+meter.create_counter("requests", "items", "requests")
+meter.create_counter("requests", "items", "requests")
+nox.test.assert_eq_int(provider.diagnostics_snapshot().registration_conflicts, 1, "a conflicting descriptor is counted once")
+nox.test.assert_eq_int(provider.diagnostics_snapshot().overflow_measurements, 3, "diagnostic reads are cumulative without resetting")
+independent: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), limits, default_record_limits())
+nox.test.assert_eq_int(independent.diagnostics_snapshot().overflow_measurements, 0, "separate providers have isolated diagnostic counters")
+nox.test.assert_eq_int(add_diagnostic_count(MAX_INT - 1, 2), MAX_INT, "diagnostics saturate instead of wrapping")

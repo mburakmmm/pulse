@@ -74,6 +74,23 @@ versions and schema URLs. Unmatched instruments use their default aggregation.
   Prometheus rejects duplicate normalized family names across the scrape.
   OTLP rejects conflicting names within an instrumentation scope.
 
+### Metric SDK diagnostics
+
+Call `diagnostics_snapshot()` on either recording meter provider for
+a detached `runtime.diagnostics.MetricDiagnostics` value. Its
+provider-local counters report discarded attributes, measurements routed
+to overflow and newly registered conflicting descriptors. The counters
+saturate at the signed 64-bit maximum. Reads take the provider's usual
+collection gate, run in constant time and leave the counters cumulative.
+Read a concurrent provider's diagnostics before closing it.
+
+Diagnostic snapshots contain counts only and never submit to an exporter.
+User metric readers and exporters continue to consume `MetricCollection`.
+Real overflow points still carry `otel.metric.overflow=true`. The provider
+discards that key when it comes from a caller. Attributes intentionally
+excluded by a view stay outside the drop count. The diagnostic console
+format continues to include its per-instrument drop and overflow metadata.
+
 `metrics.reader.CumulativeMetricReader` takes an injected `Clock`, captures one
 start timestamp and uses one nondecreasing wall timestamp for every point in a
 collection. Collection is cumulative: failed or successful export never resets

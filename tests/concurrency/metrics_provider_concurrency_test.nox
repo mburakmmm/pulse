@@ -15,6 +15,7 @@ from metrics.model import MetricCollection, MetricData
 from metrics.provider import ConcurrentMeterProvider, RecordingMeter
 from metrics.reader import CumulativeMetricReader
 from metrics.views import MetricView
+from runtime.diagnostics import MetricDiagnostics
 
 class WorkerInput:
     provider: ConcurrentMeterProvider
@@ -107,6 +108,9 @@ async def run_probe() -> None:
     nox.test.assert_eq_int(total, 3000, "all counter measurements are recorded")
     nox.test.assert_eq_int(len(counter_snapshot.points), 4, "cardinality remains bounded")
     nox.test.assert_eq_int(overflow_points, 1, "one reserved overflow point")
+    diagnostics: MetricDiagnostics = provider.diagnostics_snapshot()
+    nox.test.assert_true(diagnostics.overflow_measurements > 0, "provider sees overflow from joined workers")
+    nox.test.assert_eq_int(diagnostics.overflow_measurements, counter_snapshot.overflow_measurements, "provider diagnostic totals are consistent after join")
     nox.test.assert_eq_int(meter.updown_snapshot("active", "1", "active").points[0].total, 3000, "signed additions preserve exact total")
     histogram: HistogramStorageSnapshot = meter.histogram_snapshot("latency", "ms", "latency")
     check_histogram(histogram)
@@ -129,6 +133,12 @@ async def run_probe() -> None:
     counter.add(1, {})
     provider.close_after_join()
     provider.close_after_join()
+    diagnostics_rejected: bool = False
+    try:
+        provider.diagnostics_snapshot()
+    except TelemetryError:
+        diagnostics_rejected = True
+    nox.test.assert_true(diagnostics_rejected, "diagnostics cannot acquire a released gate")
     stale_rejected: bool = False
     try:
         counter.add(1, {})

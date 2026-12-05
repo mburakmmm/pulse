@@ -18,8 +18,12 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 ### Fixed
 
 - Normalize signed zero in scalar and array metric series keys.
+- Reserve `otel.metric.overflow` for SDK-generated metric points.
 
 ### Added
+
+- Expose bounded provider-local metric diagnostics through a separate
+  typed snapshot without registering or exporting diagnostic streams.
 
 - Configure bounded metric views at provider creation with instrument and
   scope selectors, attribute allowlists, custom histogram buckets and drop

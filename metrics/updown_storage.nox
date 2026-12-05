@@ -1,7 +1,7 @@
 from core.attributes import AttributeSet, AttributeValue
 from core.limits import AttributeLimits, MetricLimits
-from metrics.aggregator import MAX_INT, UpDownCounterAggregation
-from metrics.cardinality import snapshot_metric_attributes, CardinalityTracker, MetricBudget, SeriesRoute, estimated_series_bytes, overflow_attribute_set
+from metrics.aggregator import UpDownCounterAggregation
+from metrics.cardinality import add_diagnostic_count, snapshot_metric_attributes, CardinalityTracker, MetricBudget, SeriesRoute, estimated_series_bytes, overflow_attribute_set
 from metrics.series import canonical_series_key, copy_attribute_set
 
 UPDOWN_AGGREGATION_ESTIMATED_BYTES: int = 256
@@ -74,10 +74,8 @@ class UpDownStorage:
 
         if count <= 0:
             return
-        if count > MAX_INT - self.dropped_attributes:
-            self.dropped_attributes = MAX_INT
-        else:
-            self.dropped_attributes += count
+        self.dropped_attributes = add_diagnostic_count(self.dropped_attributes, count)
+        self.tracker.budget.note_dropped_attributes(count)
 
     def snapshot(self) -> UpDownStorageSnapshot:
 

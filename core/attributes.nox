@@ -125,7 +125,7 @@ def attribute_bytes_as_ints(value: bytes) -> list[int]:
         index += 1
     return result
 
-def snapshot_attributes(values: dict[str, AttributeValue], limits: AttributeLimits, drop_sensitive: bool) -> AttributeSet:
+def snapshot_attributes(values: dict[str, AttributeValue], limits: AttributeLimits, drop_sensitive: bool, reserved_key: str = "") -> AttributeSet:
     keys: list[str] = []
     for key in values:
         keys.append(key)
@@ -136,7 +136,7 @@ def snapshot_attributes(values: dict[str, AttributeValue], limits: AttributeLimi
     owned_bytes: int = 0
     for key in keys:
         key_bytes: int = nox.strings.byte_len(key)
-        if key_bytes == 0 or key_bytes > limits.max_key_bytes:
+        if key_bytes == 0 or key_bytes > limits.max_key_bytes or key == reserved_key:
             dropped += 1
             continue
         if drop_sensitive and is_sensitive_key(key):

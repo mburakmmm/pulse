@@ -2,6 +2,7 @@ import nox.strings
 from core.attributes import is_sensitive_key
 from core.errors import TelemetryError
 from core.limits import AttributeLimits, RecordLimits
+from metrics.cardinality import METRIC_OVERFLOW_ATTRIBUTE
 from metrics.histogram import snapshot_histogram_boundaries
 from metrics.instruments import InstrumentDescriptor, InstrumentKind, validate_instrument_name
 
@@ -49,7 +50,7 @@ def snapshot_metric_views(views: list[MetricView] | None, attributes: AttributeL
                 raise TelemetryError("metric view attribute allowlist exceeds 128 keys")
             owned_keys: list[str] = []
             for key in keys:
-                if key == "" or nox.strings.byte_len(key) > attributes.max_key_bytes or is_sensitive_key(key) or key == "otel.metric.overflow":
+                if key == "" or nox.strings.byte_len(key) > attributes.max_key_bytes or is_sensitive_key(key) or key == METRIC_OVERFLOW_ATTRIBUTE:
                     raise TelemetryError("invalid metric view attribute key")
                 if key in owned_keys:
                     raise TelemetryError("duplicate metric view attribute key")

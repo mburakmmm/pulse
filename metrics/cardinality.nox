@@ -4,6 +4,9 @@ from core.errors import TelemetryError
 from core.limits import AttributeLimits, MetricLimits
 from metrics.aggregator import MAX_INT
 from metrics.series import canonical_series_key
+from runtime.diagnostics import MetricDiagnostics
+
+METRIC_OVERFLOW_ATTRIBUTE: str = "otel.metric.overflow"
 
 enum SeriesRoute:
     Existing
@@ -14,11 +17,17 @@ class MetricBudget:
     limits: MetricLimits
     reserved_series: int
     reserved_bytes: int
+    _dropped_attributes: int
+    _overflow_measurements: int
+    _registration_conflicts: int
 
     def __init__(self, limits: MetricLimits) -> None:
         self.limits = limits
         self.reserved_series = 0
         self.reserved_bytes = 0
+        self._dropped_attributes = 0
+        self._overflow_measurements = 0
+        self._registration_conflicts = 0
 
     def try_reserve(self, estimated_bytes: int) -> bool:
 
@@ -31,6 +40,25 @@ class MetricBudget:
         self.reserved_series += 1
         self.reserved_bytes += estimated_bytes
         return True
+
+    def note_dropped_attributes(self, count: int) -> None:
+        self._dropped_attributes = add_diagnostic_count(self._dropped_attributes, count)
+
+    def note_overflow_measurement(self) -> None:
+        self._overflow_measurements = add_diagnostic_count(self._overflow_measurements, 1)
+
+    def note_registration_conflict(self) -> None:
+        self._registration_conflicts = add_diagnostic_count(self._registration_conflicts, 1)
+
+    def diagnostics_snapshot(self) -> MetricDiagnostics:
+        return MetricDiagnostics(self._dropped_attributes, self._overflow_measurements, self._registration_conflicts)
+
+def add_diagnostic_count(current: int, count: int) -> int:
+    if count <= 0:
+        return current
+    if count > MAX_INT - current:
+        return MAX_INT
+    return current + count
 
 class CardinalityTracker:
     max_regular_series: int
@@ -65,15 +93,15 @@ class CardinalityTracker:
 
     def note_overflow_measurement(self) -> None:
 
-        if self.overflow_measurements < MAX_INT:
-            self.overflow_measurements += 1
+        self.overflow_measurements = add_diagnostic_count(self.overflow_measurements, 1)
+        self.budget.note_overflow_measurement()
 
     def regular_series_count(self) -> int:
 
         return len(self.regular_keys)
 
 def overflow_attribute_set(limits: AttributeLimits) -> AttributeSet:
-    values: dict[str, AttributeValue] = {"otel.metric.overflow": AttributeValue.Boolean(True)}
+    values: dict[str, AttributeValue] = {METRIC_OVERFLOW_ATTRIBUTE: AttributeValue.Boolean(True)}
     attributes: AttributeSet = snapshot_attributes(values, limits, False)
     if attributes.len() != 1 or attributes.dropped_count != 0:
         raise TelemetryError("attribute limits cannot represent the required metric overflow series")
@@ -81,12 +109,12 @@ def overflow_attribute_set(limits: AttributeLimits) -> AttributeSet:
 
 def snapshot_metric_attributes(values: dict[str, AttributeValue], limits: AttributeLimits, keys: list[str] | None) -> AttributeSet:
     if keys is None:
-        return snapshot_attributes(values, limits, True)
+        return snapshot_attributes(values, limits, True, METRIC_OVERFLOW_ATTRIBUTE)
     allowed: dict[str, AttributeValue] = {}
     for key in keys:
         if key in values:
             allowed[key] = values[key]
-    return snapshot_attributes(allowed, limits, True)
+    return snapshot_attributes(allowed, limits, True, METRIC_OVERFLOW_ATTRIBUTE)
 
 def estimated_series_bytes(key: str, attributes: AttributeSet, aggregation_bytes: int) -> int:
     if aggregation_bytes <= 0:
