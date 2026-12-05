@@ -11,7 +11,7 @@ from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
 from metrics.reader import CumulativeMetricReader
 
 clock: TestClock = TestClock(1700000000000000000, 1)
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=clock.wall_time_ns())
 meter: RecordingMeter = provider.get_recording_meter("pulse.console.tests", "0.2.0", None)
 counter: Counter = meter.create_counter("requests", "1", "quote=\" newline=\n")
 histogram: Histogram = meter.create_histogram("latency", "ms", "latency")

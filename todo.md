@@ -476,12 +476,12 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 - [x] Geçersiz ve çakışan view’lar sağlayıcı kurulurken reddediliyor. Prometheus ve OTLP’nin dışa aktarma adı çakışma politikaları belgelendi.
 - [x] View’lar enstrüman kaydında çözülüyor. İzin listesi kardinalite hesabından önce uygulanıyor. QBE ve LLVM testleri Prometheus çıktısını ve eşzamanlı kayıt altında özel kovaları doğruladı. [CI #57](https://github.com/mburakmmm/pulse/actions/runs/47549590915) · [Protobuf ve uyumluluk kanıtı](docs/compatibility.md#metric-views)
 - [x] SDK tanı sayaçları sağlayıcıya özgü `diagnostics_snapshot()` üzerinden okunuyor. Kullanıcı metrik koleksiyonuna tanı serisi eklenmiyor. QBE ve LLVM’de taşma işareti, gizlilik ve başarısız exporter testi geçti. [CI #58](https://github.com/mburakmmm/pulse/actions/runs/47566126892)
-- [ ] Reader başına bağımsız cumulative state.
+- [x] Her kümülatif okuyucu son başarılı snapshot zamanını bağımsız tutuyor. Okuyucular aynı sağlayıcı başlangıcını ve ölçüm toplamlarını kullanıyor.
 - [ ] Reader başına bağımsız delta checkpoints.
 - [ ] Başarısız export sonraki delta semantiğini bozmuyor.
 - [ ] Snapshot güvenceye alınmadan reset yok.
-- [ ] Restart/start timestamp ve counter reset semantiği.
-- [ ] Prometheus ile OTLP reader state bağımsızlığı.
+- [x] Kümülatif restart semantiği doğrulandı. Yeni sağlayıcı kendi başlangıcı ve yeni sayaç toplamıyla başlıyor.
+- [x] Kümülatif Prometheus ve OTLP okumaları aynı toplamları bağımsız toplama zamanlarıyla görüyor.
 - [ ] ObservableGauge yalnız callback lifecycle iki backend'de güvenliyse.
 - [ ] ObservableCounter/UpDownCounter spec gerekliyse ve güvenliyse.
 - [ ] Exemplars yalnız gerçek sampled context, bounded reservoir ve privacy policy ile.

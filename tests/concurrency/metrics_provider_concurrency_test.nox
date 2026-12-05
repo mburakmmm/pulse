@@ -84,7 +84,7 @@ async def scrape_metrics(input: WorkerInput) -> None:
 
 async def run_probe() -> None:
     views: list[MetricView] = [MetricView("latency", "shared", attribute_keys=[], histogram_boundaries=[5.0])]
-    provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), MetricLimits(4, 12, 1048576, 1023), default_record_limits(), 5000, 1, views)
+    provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), MetricLimits(4, 12, 1048576, 1023), default_record_limits(), 5000, 1, views, start_time_ns=100)
     stage: AtomicInt = nox.atomic.new_int(0)
     input: WorkerInput = WorkerInput(provider, stage.handle)
     first: ThreadHandle[None] = nox.thread.start(record_metrics, input)
@@ -147,17 +147,23 @@ async def run_probe() -> None:
     nox.test.assert_true(stale_rejected, "stale instrument cannot use a released gate")
 
 def test_wait_limit() -> None:
-    provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), MetricLimits(2, 2, 1048576, 1023), default_record_limits(), 10)
+    provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), MetricLimits(2, 2, 1048576, 1023), default_record_limits(), 10, start_time_ns=100)
+    clock: TestClock = TestClock(100, 50)
+    reader: CumulativeMetricReader = CumulativeMetricReader(clock)
+    clock.wall_ns = 200
     timed_out: bool = False
     provider.gate.acquire()
     try:
-        provider.collection_snapshot(100, 200)
+        reader.collect(provider)
     except TelemetryError as error:
         timed_out = True
     finally:
         provider.gate.unlock()
     nox.test.assert_true(timed_out, "a held gate bounds collection wait")
-    nox.test.assert_eq_int(len(provider.collection_snapshot(100, 200).metrics), 0, "collection recovers after a timeout")
+    clock.wall_ns = 150
+    recovered: MetricCollection = reader.collect(provider)
+    nox.test.assert_eq_int(len(recovered.metrics), 0, "collection recovers after a timeout")
+    nox.test.assert_eq_int(recovered.time_ns, 150, "an unsuccessful snapshot cannot advance the reader timestamp")
     provider.close_after_join()
 
 test_wait_limit()

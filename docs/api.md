@@ -91,11 +91,18 @@ discards that key when it comes from a caller. Attributes intentionally
 excluded by a view stay outside the drop count. The diagnostic console
 format continues to include its per-instrument drop and overflow metadata.
 
-`metrics.reader.CumulativeMetricReader` takes an injected `Clock`, captures one
-start timestamp and uses one nondecreasing wall timestamp for every point in a
-collection. Collection is cumulative: failed or successful export never resets
-instrument state. `metrics.model` snapshots scope, descriptors, attributes,
-histogram arrays and points defensively.
+### Cumulative readers
+
+`metrics.reader.CumulativeMetricReader` takes an injected `Clock`. Each reader
+keeps its own nondecreasing collection timestamp. The recording provider
+supplies the cumulative start timestamp to every reader. Set the optional
+`start_time_ns` constructor argument when pairing a provider with a
+deterministic clock. Use a separate reader instance for each simultaneous
+collection pipeline.
+
+Successful snapshots advance the reader timestamp. Export success or failure
+leaves the underlying aggregation cumulative. `metrics.model` copies scope,
+descriptors, attributes, histogram arrays and points into each snapshot.
 
 `exporters.memory.InMemoryMetricExporter` retains at most its configured number
 of collections, copies input and output snapshots, reports a typed limit failure

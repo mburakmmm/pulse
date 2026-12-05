@@ -78,11 +78,19 @@ to one owner until a general concurrent provider is implemented and tested.
 
 ## Cumulative collection and exporters
 
-`CumulativeMetricReader` takes an injected clock and captures the cumulative start
-timestamp at construction. Each collection obtains one wall timestamp and assigns
-the same start/end pair to every metric. A backwards wall-clock observation is
-clamped to the previous collection timestamp, so exported intervals never become
-negative. Collection does not mutate or reset aggregation state.
+Both recording providers capture the cumulative start timestamp at creation.
+Tests and applications using an injected clock can pass `start_time_ns` with a
+nonnegative wall timestamp from that clock before recording begins. Pulse uses
+one provider epoch for all its cumulative instruments. First-measurement
+timestamps per series are deferred.
+
+`CumulativeMetricReader` samples its clock once per collection and uses the
+later of that observation, its last successful snapshot timestamp and
+the provider epoch. All metrics in the snapshot share the resulting start and
+collection timestamps. Each reader tracks its own last snapshot and shares
+the provider's cumulative totals. Export outcomes leave those totals intact.
+A replacement provider starts an empty aggregation with its own epoch, so its
+first counter value reflects observations since restart.
 
 The collection model snapshots instrumentation scope, descriptor metadata,
 attributes, points, histogram boundaries and bucket counts. The bounded in-memory
@@ -123,7 +131,9 @@ Existing metric and attribute budgets apply under the same gate.
 Share the provider, meters and instruments through their methods. Treat their
 internal mutable state and input limits as read-only. Callers own reader, clock,
 exporter and snapshot objects. Give each simultaneous scraper its own reader
-or call `collection_snapshot` with application-provided timestamps.
+or call `cumulative_snapshot` with an application-provided collection time
+to reuse the provider epoch. The lower-level `collection_snapshot(start, time)`
+accepts both timestamps from the caller.
 
 Stop and join all instrument users and scrapers before calling
 `close_after_join()` from the owner. Close frees the shared atomic, drops the

@@ -119,7 +119,7 @@ assert_failure(OtlpHttpSpanExporter(tiny_client, clock, 1).export_span(snapshot)
 nox.test.assert_eq_int(transport.calls, 3, "closed and oversized exports never send")
 
 resource: Resource = snapshot_resource(None, default_attribute_limits())
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=clock.wall_time_ns())
 meter: RecordingMeter = provider.get_recording_meter("otlp.metrics", None, None)
 counter: Counter = meter.create_counter("test.requests", "1", "")
 reader: CumulativeMetricReader = CumulativeMetricReader(clock)

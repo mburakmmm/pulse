@@ -31,7 +31,7 @@ class DiagnosticReadingExporter(MetricExporter):
 
 limits: MetricLimits = MetricLimits(2, 12, 1048576, 1023)
 views: list[MetricView] = [MetricView("excluded", drop=True)]
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), limits, default_record_limits(), views=views)
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), limits, default_record_limits(), views=views, start_time_ns=100)
 empty: MetricDiagnostics = provider.diagnostics_snapshot()
 nox.test.assert_eq_int(empty.dropped_attributes, 0, "a new provider has no dropped attributes")
 nox.test.assert_eq_int(empty.overflow_measurements, 0, "a new provider has no overflow observations")

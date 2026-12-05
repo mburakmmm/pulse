@@ -1,16 +1,20 @@
+import nox.strings
 import nox.test
 from api.metrics import Counter, Histogram
 from core.attributes import AttributeValue
 from core.clock import TestClock
-from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError
 from core.limits import default_attribute_limits, default_metric_limits, default_record_limits
+from core.resource import Resource, resource_from_layers
 from exporters.memory import InMemoryMetricExporter
+from exporters.prometheus import render_metrics
 from metrics.model import MetricCollection, MetricData
 from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
 from metrics.reader import CumulativeMetricReader
+from otlp.mapping_metrics import encode_metrics_request
 
 clock: TestClock = TestClock(100, 50)
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=clock.wall_time_ns())
 meter: RecordingMeter = provider.get_recording_meter("pulse.reader.tests", "0.2.0", None)
 counter: Counter = meter.create_counter("requests", "1", "request count")
 histogram: Histogram = meter.create_histogram("latency", "ms", "request latency")
@@ -20,7 +24,7 @@ histogram.record(5.0, {"route": AttributeValue.Text("a")})
 reader: CumulativeMetricReader = CumulativeMetricReader(clock)
 clock.advance(50, 50)
 first: MetricCollection = reader.collect(provider)
-nox.test.assert_eq_int(first.start_time_ns, 100, "cumulative reader fixes the start timestamp at initialization")
+nox.test.assert_eq_int(first.start_time_ns, 100, "cumulative collection uses the provider creation timestamp")
 nox.test.assert_eq_int(first.time_ns, 150, "collection uses one injected wall timestamp")
 nox.test.assert_eq_int(len(first.metrics), 2, "reader collects every registered instrument")
 nox.test.assert_eq_int(first.metrics[0].start_time_ns, 100, "metric start timestamp matches the collection")
@@ -93,3 +97,61 @@ match exporter.export_metrics(second):
         nox.test.assert_true(True, "shutdown exporter rejects new collections")
     case _:
         nox.test.assert_true(False, "shutdown exporter must reject export")
+
+late_clock: TestClock = TestClock(200, 100)
+scrape_reader: CumulativeMetricReader = CumulativeMetricReader(late_clock)
+scrape: MetricCollection = scrape_reader.collect(provider)
+nox.test.assert_eq_int(scrape.start_time_ns, 100, "a later reader shares the original cumulative epoch")
+nox.test.assert_eq_int(scrape.time_ns, 200, "a later reader owns its collection clock")
+nox.test.assert_true(nox.strings.contains(render_metrics(scrape, 4096), "requests_total{route=\"a\"} 5"), "a late Prometheus scrape sees earlier measurements")
+scrape.metrics[0].descriptor.name = "modified.snapshot"
+
+clock.wall_ns = 165
+failed: ExportResult = reader.collect_and_export(provider, exporter)
+match failed:
+    case ExportResult.Failure(ErrorKind.InvalidState, _):
+        pass
+    case _:
+        nox.test.assert_true(False, "reader returns the failed export result")
+nox.test.assert_eq_int(reader.last_collection_time_ns, 175, "a backward clock keeps the reader's previous timestamp")
+nox.test.assert_eq_int(scrape_reader.last_collection_time_ns, 200, "an export failure cannot change the other reader's timestamp")
+
+counter.add(4, {"route": AttributeValue.Text("a")})
+histogram.record(7.0, {"route": AttributeValue.Text("a")})
+clock.wall_ns = 190
+otlp: MetricCollection = reader.collect(provider)
+nox.test.assert_eq_int(otlp.time_ns, 190, "the OTLP reader keeps its own collection timestamp")
+nox.test.assert_eq_int(otlp.start_time_ns, 100, "failed export leaves the cumulative start unchanged")
+resource: Resource = resource_from_layers({}, {}, {"service.name": AttributeValue.Text("pulse-readers")}, default_attribute_limits())
+nox.test.assert_true(nox.strings.byte_len(encode_metrics_request(otlp, resource, 4096)) > 0, "the independent snapshot is accepted by the OTLP encoder")
+late_clock.wall_ns = 195
+scrape_after_failure: MetricCollection = scrape_reader.collect(provider)
+nox.test.assert_eq_int(scrape_after_failure.time_ns, 200, "Prometheus clamps to its own prior timestamp")
+rendered: str = render_metrics(scrape_after_failure, 4096)
+nox.test.assert_true(nox.strings.contains(rendered, "requests_total{route=\"a\"} 9"), "both readers retain all counter measurements")
+nox.test.assert_true(nox.strings.contains(rendered, "latency_milliseconds_count{route=\"a\"} 2"), "both readers retain histogram observations")
+nox.test.assert_true(not nox.strings.contains(rendered, "modified_snapshot"), "reader snapshots are independent")
+for metric in otlp.metrics:
+    match metric.data:
+        case MetricData.Counter(counter_data):
+            nox.test.assert_eq_int(counter_data.points[0].total, 9, "OTLP snapshot retains the counter total")
+        case MetricData.Histogram(histogram_data):
+            nox.test.assert_eq_int(histogram_data.points[0].data.count, 2, "OTLP snapshot retains the histogram count")
+        case _:
+            nox.test.assert_true(False, "only the recorded instrument kinds are present")
+
+restart: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=300)
+restart_meter: RecordingMeter = restart.get_recording_meter("pulse.reader.tests", "0.2.0", None)
+restart_meter.create_counter("requests", "1", "request count").add(2, {"route": AttributeValue.Text("a")})
+restarted: MetricCollection = reader.collect(restart)
+nox.test.assert_eq_int(restarted.start_time_ns, 300, "a new provider starts a new cumulative epoch")
+nox.test.assert_eq_int(restarted.time_ns, 300, "collection clamps a wall clock behind the new epoch")
+nox.test.assert_true(nox.strings.contains(render_metrics(restarted, 4096), "requests_total{route=\"a\"} 2"), "a restarted provider exposes only its new total")
+nox.test.assert_eq_int(reader.collect(restart).start_time_ns, 300, "repeated collections keep the restart epoch")
+
+invalid_epoch: bool = False
+try:
+    SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=-1)
+except TelemetryError:
+    invalid_epoch = True
+nox.test.assert_true(invalid_epoch, "a negative provider epoch is rejected")

@@ -39,7 +39,7 @@ def assert_rejected(metrics: list[MetricSnapshot], resource: Resource, max_bytes
 
 limits: AttributeLimits = default_attribute_limits()
 resource: Resource = resource_from_layers({}, {}, {"service.name": AttributeValue.Text("pulse-fixture")}, limits)
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(limits, default_metric_limits(), default_record_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(limits, default_metric_limits(), default_record_limits(), start_time_ns=START)
 meter: RecordingMeter = provider.get_recording_meter("pulse.reader", None, None)
 recorded_counter: Counter = meter.create_counter("reader.counter", "1", "")
 binary: bytes = bytes([0, 255, 65])

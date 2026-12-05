@@ -19,11 +19,11 @@ class CumulativeMetricReader:
 
     def collect(self, provider: SingleOwnerMeterProvider) -> MetricCollection:
 
-        current_time_ns: int = self.clock.wall_time_ns()
-        if current_time_ns < self.last_collection_time_ns:
-            current_time_ns = self.last_collection_time_ns
-        self.last_collection_time_ns = current_time_ns
-        return provider.collection_snapshot(self.start_time_ns, current_time_ns)
+        current_time_ns: int = max(self.clock.wall_time_ns(), self.last_collection_time_ns)
+        collection: MetricCollection = provider.cumulative_snapshot(current_time_ns)
+        self.start_time_ns = collection.start_time_ns
+        self.last_collection_time_ns = collection.time_ns
+        return collection
 
     def collect_and_export(self, provider: SingleOwnerMeterProvider, exporter: MetricExporter) -> ExportResult:
 

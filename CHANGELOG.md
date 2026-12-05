@@ -6,6 +6,10 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Changed
 
+- Use the recording provider's creation time as the shared cumulative
+  start timestamp. Each reader tracks its own successful snapshot time.
+  Pass `start_time_ns` when using a deterministic clock.
+
 - Pin NOX 2.2.126 and exercise the upstream optional narrowing and NUL
   comparison fixes on QBE and LLVM.
 

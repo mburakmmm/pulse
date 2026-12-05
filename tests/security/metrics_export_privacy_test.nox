@@ -11,7 +11,7 @@ from metrics.model import MetricCollection
 from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
 from metrics.reader import CumulativeMetricReader
 
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=100)
 meter: RecordingMeter = provider.get_recording_meter("pulse.security.metrics", "0.2.0", None)
 counter: Counter = meter.create_counter("requests", "1", "safe description")
 counter.add(1, {"route": AttributeValue.Text("/safe-route"), "authorization": AttributeValue.Text("secret-auth-sentinel"), "cookie": AttributeValue.Text("secret-cookie-sentinel"), "http.request.body": AttributeValue.Text("secret-body-sentinel"), "email": AttributeValue.Text("secret-email-sentinel")})

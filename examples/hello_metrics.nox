@@ -9,7 +9,7 @@ from metrics.histogram_storage import HistogramStorageSnapshot
 from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
 from metrics.reader import CumulativeMetricReader
 
-provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=100)
 meter: RecordingMeter = provider.get_recording_meter("pulse.example", "0.3.0", None)
 
 requests: Counter = meter.create_counter("checkout.requests", "1", "completed requests")

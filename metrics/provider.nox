@@ -3,6 +3,7 @@ import nox.strings
 from nox.protobuf import Writer
 from api.metrics import Counter, Histogram, Meter, MeterProvider, NoopCounter, NoopHistogram, NoopMeter, NoopUpDownCounter, UpDownCounter
 from core.attributes import AttributeValue
+from core.clock import SystemClock
 from core.errors import TelemetryError
 from core.limits import AttributeLimits, MetricLimits, RecordLimits
 from core.scope import InstrumentationScope
@@ -235,8 +236,17 @@ class SingleOwnerMeterProvider(MeterProvider):
     budget: MetricBudget
     meters: dict[str, RecordingMeter]
     _views: MetricViewSet
+    _start_time_ns: int
 
-    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, gate: MetricCollectionGate | None = None, max_scopes: int = 0, views: list[MetricView] | None = None) -> None:
+    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, gate: MetricCollectionGate | None = None, max_scopes: int = 0, views: list[MetricView] | None = None, start_time_ns: int | None = None) -> None:
+        started: int = 0
+        if start_time_ns is None:
+            started = SystemClock().wall_time_ns()
+        else:
+            started = start_time_ns
+        if started < 0:
+            raise TelemetryError("metric provider start timestamp must be nonnegative")
+        self._start_time_ns = started
         if gate is None:
             self.gate = MetricCollectionGate(0)
         else:
@@ -283,6 +293,9 @@ class SingleOwnerMeterProvider(MeterProvider):
         finally:
             self.gate.unlock()
 
+    def cumulative_snapshot(self, time_ns: int) -> MetricCollection:
+        return self.collection_snapshot(self._start_time_ns, max(time_ns, self._start_time_ns))
+
     def collection_snapshot(self, start_time_ns: int, time_ns: int) -> MetricCollection:
 
         self.gate.acquire()
@@ -317,12 +330,12 @@ class SingleOwnerMeterProvider(MeterProvider):
             self.gate.unlock()
 
 class ConcurrentMeterProvider(SingleOwnerMeterProvider):
-    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, lock_wait_ms: int = 1000, max_scopes: int = 256, views: list[MetricView] | None = None) -> None:
+    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, lock_wait_ms: int = 1000, max_scopes: int = 256, views: list[MetricView] | None = None, start_time_ns: int | None = None) -> None:
         if lock_wait_ms <= 0:
             raise TelemetryError("concurrent metric lock wait must be positive")
         if max_scopes <= 0 or max_scopes > 4096:
             raise TelemetryError("concurrent metric scope limit must be within 1..4096")
-        super().__init__(attribute_limits, metric_limits, record_limits, None, max_scopes, views)
+        super().__init__(attribute_limits, metric_limits, record_limits, None, max_scopes, views, start_time_ns)
         self.gate = MetricCollectionGate(lock_wait_ms)
 
     def close_after_join(self) -> None:
