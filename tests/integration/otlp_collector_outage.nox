@@ -1,0 +1,132 @@
+import nox.fs
+import nox.os
+import nox.time
+from nox.http import HttpResponse
+from api.context import empty_context
+from api.tracing import Span, SpanSnapshot, Tracer
+from core.attributes import AttributeValue, snapshot_attributes
+from core.clock import SystemClock
+from core.errors import ErrorKind, ExportResult, FlushResult, ShutdownResult, TelemetryError
+from core.limits import RuntimeLimits, default_attribute_limits, default_record_limits
+from core.resource import Resource
+from exporters.otlp_http import OtlpHttpSpanExporter
+from otlp.config import OtlpSignal
+from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
+from runtime.diagnostics import SpanBatchDiagnostics
+from runtime.span_queue import SpanQueueAdmission
+from tracing.batch_processor import BatchSpanProcessor
+from tracing.provider import new_recording_tracer_provider
+
+OUTAGE_NS: int = 60000000000
+ATTEMPT_MS: int = 250
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        print(message)
+        raise TelemetryError(message)
+
+class CountingTransport:
+    inner: NoxOtlpHttpTransport
+    attempts: int
+
+    def __init__(self) -> None:
+        self.inner = NoxOtlpHttpTransport()
+        self.attempts = 0
+
+    def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
+        require(timeout_ms > 0 and timeout_ms <= ATTEMPT_MS, "HTTP attempt escaped its timeout budget")
+        self.attempts += 1
+        return self.inner.post(endpoint, payload, headers, timeout_ms)
+
+def snapshot(tracer: Tracer, name: str) -> SpanSnapshot:
+    span: Span = tracer.start_span(name, empty_context())
+    try:
+        span.set_attribute("operation", AttributeValue.Text(name))
+        span.set_attribute("authorization", AttributeValue.Text("pulse-outage-private-credential"))
+        span.set_attribute("http.request.body", AttributeValue.Text("pulse-outage-private-body"))
+    finally:
+        span.end()
+    result: SpanSnapshot | None = span.take_snapshot()
+    if result is None:
+        raise TelemetryError("expected an ended test span")
+    require(result.attributes.dropped_count == 2, "private attributes must be dropped by the SDK")
+    return result
+
+def queue_burst(processor: BatchSpanProcessor, item: SpanSnapshot, limits: RuntimeLimits) -> None:
+    for index in range(limits.max_queue_records):
+        require(processor.on_end(item) == SpanQueueAdmission.Accepted, "expected room for a bounded span")
+    require(processor.on_end(item) == SpanQueueAdmission.Full, "full queue accepted an extra span")
+    require(processor.queue.queued_records() == limits.max_queue_records, "queued records exceeded the limit")
+    require(processor.queue.owned_bytes > 0 and processor.queue.owned_bytes <= limits.max_queue_bytes, "queue bytes escaped their limit")
+
+def require_empty(processor: BatchSpanProcessor) -> None:
+    require(processor.queue.queued_records() == 0 and processor.queue.leased_records == 0, "queue or lease was retained")
+    require(processor.queue.owned_bytes == 0, "released queue still owns bytes")
+
+def check_outage_poll(processor: BatchSpanProcessor) -> None:
+    result: ExportResult | None = processor.poll()
+    if result is None:
+        raise TelemetryError("full batch did not run")
+    match result:
+        case ExportResult.Failure(kind, _):
+            require(kind == ErrorKind.Unavailable or kind == ErrorKind.Timeout, "wrong outage classification")
+        case _:
+            raise TelemetryError("unavailable Collector accepted a batch")
+
+endpoint: str = nox.os.getenv("PULSE_OTLP_ENDPOINT")
+ready_file: str = nox.os.getenv("PULSE_OUTAGE_READY")
+recovery_file: str = nox.os.getenv("PULSE_OUTAGE_RECOVER")
+clock: SystemClock = SystemClock()
+resource: Resource = Resource(snapshot_attributes({"service.name": AttributeValue.Text("pulse-collector-example")}, default_attribute_limits(), True))
+tracer: Tracer = new_recording_tracer_provider(default_attribute_limits(), default_record_limits(), resource).get_tracer("pulse.collector.example", "0.2.0", None)
+transport: CountingTransport = CountingTransport()
+client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, endpoint, None, transport, 8192, ATTEMPT_MS, True)
+exporter: OtlpHttpSpanExporter = OtlpHttpSpanExporter(client, clock, 2)
+limits: RuntimeLimits = RuntimeLimits(4, 16384, 2, 8192, 1, ATTEMPT_MS, 1000, 1000, 1, 650)
+processor: BatchSpanProcessor = BatchSpanProcessor(exporter, clock, limits)
+down_span: SpanSnapshot = snapshot(tracer, "pulse.outage.dropped")
+started: int = clock.monotonic_time_ns()
+rounds: int = 0
+while clock.monotonic_time_ns() - started < OUTAGE_NS:
+    queue_burst(processor, down_span, limits)
+    check_outage_poll(processor)
+    require(processor.queue.leased_records == 0, "failed poll retained a lease")
+    flush_started: int = clock.monotonic_time_ns()
+    require(processor.force_flush() == FlushResult.Failed, "flush must report the outage")
+    require(clock.monotonic_time_ns() - flush_started < 2000000000, "outage flush exceeded the test time bound")
+    require_empty(processor)
+    rounds += 1
+    nox.time.sleep_ms(50)
+
+closing: BatchSpanProcessor = BatchSpanProcessor(exporter, clock, limits)
+queue_burst(closing, down_span, limits)
+shutdown_started: int = clock.monotonic_time_ns()
+require(closing.shutdown() == ShutdownResult.Failed, "shutdown must report the outage")
+require(clock.monotonic_time_ns() - shutdown_started < 2000000000, "outage shutdown exceeded the test time bound")
+require_empty(closing)
+require(closing.on_end(down_span) == SpanQueueAdmission.Closed, "shut down processor accepted a span")
+
+stats: SpanBatchDiagnostics = processor.diagnostics()
+closing_stats: SpanBatchDiagnostics = closing.diagnostics()
+failed: int = stats.failed_batches + closing_stats.failed_batches
+retries: int = stats.retried_attempts + closing_stats.retried_attempts
+require(rounds > 0 and stats.dropped_full == rounds, "queue overflow counters differ from observed admissions")
+require(failed == (rounds + 1) * 2, "failed batch count differs from observed work")
+require(retries > 0 and retries <= failed, "retry attempts escaped the per-batch limit")
+require(transport.attempts == failed + retries, "network attempt count differs from processor diagnostics")
+elapsed_ms: int = (clock.monotonic_time_ns() - started) // 1000000
+print("outage ms", elapsed_ms, "rounds", rounds, "failed batches", failed, "retries", retries)
+nox.fs.write_string(ready_file, "outage complete")
+
+waiting: int = clock.monotonic_time_ns()
+while not nox.fs.exists(recovery_file):
+    require(clock.monotonic_time_ns() - waiting < 20000000000, "Collector recovery did not arrive")
+    nox.time.sleep_ms(50)
+
+require(processor.on_end(snapshot(tracer, "pulse.outage.recovered")) == SpanQueueAdmission.Accepted, "existing processor failed to admit recovered work")
+require(processor.force_flush() == FlushResult.Success, "existing processor failed to deliver recovered work")
+require_empty(processor)
+require(transport.attempts == failed + retries + 1, "recovery unexpectedly replayed failed data")
+require(processor.shutdown() == ShutdownResult.Success, "recovered processor did not shut down")
+require(exporter.shutdown() == ShutdownResult.Success, "OTLP exporter did not shut down")
+print("collector recovery accepted")

@@ -86,6 +86,10 @@ address and uses HTTPS for other destinations.
 Use the pinned, checksum-verified `otelcol` 0.166.0 binary to run the
 isolated loopback test. The harness starts a temporary Collector for each
 NOX backend, shuts it down and validates the Collector's file outputs.
+It also holds the Collector endpoint unavailable for at least 60 seconds
+per backend. The trace batch probe checks record and byte limits, reports
+failed flush and shutdown, and delivers a new span from the existing
+processor after the Collector returns.
 
 ```sh
 OTELCOL=/path/to/otelcol python3 scripts/run-otlp-collector.py

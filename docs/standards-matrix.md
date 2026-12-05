@@ -7,7 +7,7 @@ Status: The vendored schemas, independent protobuf fixtures and real Collector v
 | NOX language and stdlib | `2.2.126`, `2dae3dc90efb98608c61061fe3f5c51f66638176` | All modules | Pinned with QBE/LLVM regressions and exact build identity |
 | OpenTelemetry specification | `v1.62.0`, `18c5c1706e346fec3bdb5e135a6e3a78f461e586` | API/SDK semantics and Prometheus unit translation | Pinned; metric-name unit table/rate/annotation rules implemented |
 | OTLP protocol/protobuf | `v1.11.1`, `b3f75588eb23c5fca62264edd05d382de49beb1a` | Traces and metrics encoding | Vendored service schemas and imports with SHA-256 checksums. Independent fixtures verified with protoc 36.2. |
-| OpenTelemetry Collector | `v0.166.0` | OTLP/HTTP trace and cumulative metric receiver | Official archives verified by SHA-256. Collector-written JSON checks both signals. |
+| OpenTelemetry Collector | `v0.166.0` | OTLP/HTTP trace and cumulative metric receiver | Official archives verified by SHA-256. Collector-written JSON checks both signals and trace recovery after a 60-second outage. |
 | OpenTelemetry semantic conventions | `v1.45.0`, `fb30ca17193b551473b1f43c315482918ab6987c` | HTTP/DB/resource attributes | Pinned |
 | W3C Trace Context | Recommendation, 23 November 2021 | `traceparent`, `tracestate` | Bounded parsing and pair injection covered by adapted W3C fixtures, property tests and fuzz cases. |
 | W3C Baggage | Candidate Recommendation Snapshot, 30 May 2024 | Baggage propagation | Bounded codec and destination allowlists covered by adapted W3C fixtures, property tests and fuzz cases. |

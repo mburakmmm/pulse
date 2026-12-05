@@ -454,14 +454,14 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [~] Endpoint şeması, authority, port ve URL bileşenleri doğrulanıyor. Güven sınırı ve DNS politikası exporter entegrasyonunda açık.
 - [x] Sabit OpenTelemetry Collector 0.166.0, QBE ve LLVM trace gönderilerini aldı.
 - [x] Sabit Collector 0.166.0, QBE ve LLVM kümülatif metrik gönderilerini aldı.
-- [ ] Controllable server ile rejection/retry/timeout/partial tests.
-- [ ] Captured payload'da secret/body olmadığını doğrula.
+- [x] Loopback HTTP rejection, retry, timeout ve partial success testleri ile gerçek Collector toparlanması doğrulandı.
+- [x] Collector’ın dosya çıktısında izinli öznitelik korundu. Test kimlik bilgisi ve HTTP gövdesi kayda ulaşmadı.
 - [x] `examples/otlp_collector.nox` iki backend’de derlendi ve gerçek Collector’a gönderim yaptı.
 
 Çıkış kapısı:
 
 - [x] Collector’ın dosya çıktısında iki sinyalin alanları doğrulandı. [CI #51 Collector işi](https://github.com/mburakmmm/pulse/actions/runs/47521039798/job/145677235100)
-- [ ] 60 saniyelik outage senaryosu bounded ve deadlock-free.
+- [x] Gerçek Collector endpoint’i en az 60 saniye erişilemez kaldı. LLVM ve QBE kuyruk, retry, flush, shutdown ve toparlanma kapılarını geçti.
 - [x] Gerçek HTTP akışındaki partial rejection, ret sayısıyla dönüyor ve tam başarı sayılmıyor.
 
 ### `v0.9.0` — Faz 9: gelişmiş metrics

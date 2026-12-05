@@ -534,6 +534,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — HTTPS headers and exporter adapters | No new NOX limitation observed | QBE and LLVM unit tests for header validation and span batch / cumulative reader integration |
 | Phase 8 — OTLP Retry-After | `NOX-HTTP-006` on 2.2.126 | Public header dictionary source audit with visible duplicate, HTTP date, saturated delay and budget tests |
 | Phase 8 — real OTLP/HTTP Collector | No new NOX limitation observed | Collector 0.166.0 JSON file export verifies QBE and LLVM trace and metric payloads |
+| Phase 8 — Collector outage and recovery | No new NOX limitation observed | Two-backend 60-second loopback outage, bounded trace retries, shutdown and real Collector file capture |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

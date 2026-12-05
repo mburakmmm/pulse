@@ -11,6 +11,8 @@ import socket
 import subprocess
 import tempfile
 import time
+from contextlib import contextmanager
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -18,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.166.0"
 SERVICE = "pulse-collector-example"
 SCOPE = "pulse.collector.example"
+CONFIG = ROOT / "tests" / "fixtures" / "otlp_collector.yml"
 
 
 def require(condition: bool, message: str) -> None:
@@ -114,7 +117,7 @@ def await_listener(process: subprocess.Popen, port: int) -> None:
     raise RuntimeError("Collector did not start its loopback receiver")
 
 
-def stop_collector(process: subprocess.Popen) -> int:
+def stop_process(process: subprocess.Popen) -> int:
     if process.poll() is None:
         process.terminate()
     try:
@@ -125,39 +128,103 @@ def stop_collector(process: subprocess.Popen) -> int:
         raise
 
 
-def run_backend(collector: str, compiler: str, backend: str, stage: Path) -> None:
-    stage.mkdir()
-    binary = stage / "pulse-otlp-example"
+def build_probe(compiler: str, backend: str, source: str, binary: Path) -> None:
     subprocess.run(
-        [compiler, "build", "--backend", backend, "-o", str(binary), "examples/otlp_collector.nox"],
+        [compiler, "build", "--backend", backend, "-o", str(binary), source],
         cwd=ROOT, check=True, timeout=90,
     )
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        port = reservation.getsockname()[1]
-    trace_file, metric_file = stage / "traces.jsonl", stage / "metrics.jsonl"
-    env = dict(
-        os.environ, PULSE_COLLECTOR_PORT=str(port), PULSE_COLLECTOR_TRACE_FILE=str(trace_file),
-        PULSE_COLLECTOR_METRIC_FILE=str(metric_file), PULSE_OTLP_ENDPOINT=f"http://127.0.0.1:{port}",
+
+
+def collector_env(stage: Path, port: int) -> dict[str, str]:
+    return dict(
+        os.environ, PULSE_COLLECTOR_PORT=str(port), PULSE_COLLECTOR_TRACE_FILE=str(stage / "traces.jsonl"),
+        PULSE_COLLECTOR_METRIC_FILE=str(stage / "metrics.jsonl"), PULSE_OTLP_ENDPOINT=f"http://127.0.0.1:{port}",
         NO_PROXY="127.0.0.1", no_proxy="127.0.0.1",
     )
-    log = stage / "collector.log"
-    config = ROOT / "tests" / "fixtures" / "otlp_collector.yml"
+
+
+@contextmanager
+def running_collector(collector: str, env: dict[str, str], log: Path) -> Iterator[None]:
     try:
         with log.open("w", encoding="utf-8") as output:
-            process = subprocess.Popen([collector, "--config", str(config)], env=env, stdout=output, stderr=subprocess.STDOUT)
+            process = subprocess.Popen([collector, "--config", str(CONFIG)], env=env, stdout=output, stderr=subprocess.STDOUT)
             try:
-                await_listener(process, port)
-                subprocess.run([str(binary)], env=env, check=True, timeout=20)
+                await_listener(process, int(env["PULSE_COLLECTOR_PORT"]))
+                yield
             finally:
-                exit_code = stop_collector(process)
+                exit_code = stop_process(process)
         require(exit_code == 0, "Collector shutdown failed")
-        verify_spans(trace_file)
-        verify_metrics(metric_file)
     except Exception:
         print(log.read_text(encoding="utf-8", errors="replace")[-4000:])
         raise
+
+
+def run_backend(collector: str, compiler: str, backend: str, stage: Path) -> None:
+    stage.mkdir()
+    binary = stage / "pulse-otlp-example"
+    build_probe(compiler, backend, "examples/otlp_collector.nox", binary)
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        env = collector_env(stage, reservation.getsockname()[1])
+    with running_collector(collector, env, stage / "collector.log"):
+        subprocess.run([str(binary)], env=env, check=True, timeout=20)
+    verify_spans(stage / "traces.jsonl")
+    verify_metrics(stage / "metrics.jsonl")
     print(f"pulse Collector conformance: collector={VERSION} backend={backend} traces=pass metrics=pass", flush=True)
+
+
+def await_outage(process: subprocess.Popen, marker: Path) -> None:
+    started = time.monotonic()
+    deadline = started + 85
+    while time.monotonic() < deadline and process.poll() is None:
+        if marker.exists():
+            # The probe independently measures the outage with its monotonic clock.
+            require(time.monotonic() - started >= 59.5, "outage ended before 60 seconds")
+            return
+        time.sleep(0.1)
+    raise RuntimeError("outage probe did not finish its bounded retries and shutdown")
+
+
+def verify_recovery(path: Path) -> None:
+    recovered, = collector_items(path, "resourceSpans", "scopeSpans", "spans")
+    require(recovered["name"] == "pulse.outage.recovered", "Collector received an unexpected span after recovery")
+    require(
+        attributes(recovered["attributes"]) == {"operation": {"stringValue": "pulse.outage.recovered"}},
+        "recovered span contains unexpected attributes",
+    )
+    require(recovered["droppedAttributesCount"] == 2, "recovered span did not report both private attributes dropped")
+    output = path.read_text(encoding="utf-8")
+    for marker in ("pulse-outage-private-credential", "pulse-outage-private-body"):
+        require(marker not in output, "private data reached the Collector file exporter")
+
+
+def run_outage(collector: str, compiler: str, backend: str, stage: Path) -> None:
+    stage.mkdir()
+    binary = stage / "pulse-otlp-outage"
+    build_probe(compiler, backend, "tests/integration/otlp_collector_outage.nox", binary)
+    ready, recover = stage / "outage-ready", stage / "collector-ready"
+    log = stage / "probe.log"
+    with log.open("w", encoding="utf-8") as output:
+        with socket.socket() as reservation:
+            # Reserve the endpoint without accepting connections during the outage.
+            reservation.bind(("127.0.0.1", 0))
+            env = collector_env(stage, reservation.getsockname()[1])
+            env.update(PULSE_OUTAGE_READY=str(ready), PULSE_OUTAGE_RECOVER=str(recover))
+            process = subprocess.Popen([str(binary)], env=env, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                await_outage(process, ready)
+                reservation.close()
+                with running_collector(collector, env, stage / "collector.log"):
+                    recover.touch()
+                    require(process.wait(timeout=20) == 0, "outage probe failed after Collector recovery")
+                verify_recovery(stage / "traces.jsonl")
+            except Exception:
+                print(log.read_text(encoding="utf-8", errors="replace")[-4000:])
+                raise
+            finally:
+                stop_process(process)
+    print(log.read_text(encoding="utf-8").strip(), flush=True)
+    print(f"pulse Collector outage: backend={backend} outage=60s bounded-retry=pass recovery=pass privacy=pass", flush=True)
 
 
 def main() -> None:
@@ -168,6 +235,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="pulse-otelcol-") as directory:
         for backend in ("llvm", "qbe"):
             run_backend(collector, compiler, backend, Path(directory) / backend)
+            run_outage(collector, compiler, backend, Path(directory) / f"{backend}-outage")
 
 
 if __name__ == "__main__":

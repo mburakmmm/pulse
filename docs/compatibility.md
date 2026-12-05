@@ -631,6 +631,19 @@ The [full workflow](https://github.com/mburakmmm/pulse/actions/runs/47521039798)
 passed all ten jobs for `c65a094250a45bb274dec17531f25c45e1bf707e`,
 including core suites on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
 
+## Collector outage and recovery
+
+The Collector conformance harness reserves an IPv4 loopback port without
+listening for at least 60 seconds per backend. The probe drives the
+caller-owned trace batch processor with the real NOX HTTP transport and
+checks queue record and byte limits, lease release, retry attempts, and
+flush and shutdown outcomes. Once the Collector starts, the same
+processor exports a fresh span. The Collector file output contains the
+recovered span and reports two dropped private attributes.
+On macOS ARM64 with NOX 2.2.126, the measured outages lasted 60.930
+seconds on LLVM and 60.996 seconds on QBE. Each run completed 160 failed
+batches and 160 bounded retries before recovering.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
