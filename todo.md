@@ -460,7 +460,7 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 
 Çıkış kapısı:
 
-- [x] Collector’ın dosya çıktısında iki sinyalin alanları doğrulandı.
+- [x] Collector’ın dosya çıktısında iki sinyalin alanları doğrulandı. [CI #51 Collector işi](https://github.com/mburakmmm/pulse/actions/runs/47521039798/job/145677235100)
 - [ ] 60 saniyelik outage senaryosu bounded ve deadlock-free.
 - [x] Gerçek HTTP akışındaki partial rejection, ret sayısıyla dönüyor ve tam başarı sayılmıyor.
 

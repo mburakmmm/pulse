@@ -625,6 +625,12 @@ The Linux x64 archive SHA-256 is
 `b2feb1185c156dc9def40d800afe58977bc2c85b2560274147a4f631f3e0deda`.
 [Official Collector release](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.166.0)
 
+[CI #51's Linux x64 Collector job](https://github.com/mburakmmm/pulse/actions/runs/47521039798/job/145677235100)
+verified both signals with LLVM and QBE after the independent protobuf gate.
+The [full workflow](https://github.com/mburakmmm/pulse/actions/runs/47521039798)
+passed all ten jobs for `c65a094250a45bb274dec17531f25c45e1bf707e`,
+including core suites on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
