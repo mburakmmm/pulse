@@ -49,6 +49,31 @@ finite explicit-boundary Histogram state. `metrics.provider.SingleOwnerMeterProv
 connects these implementations to the public base contracts without changing the
 safe no-op providers. It is explicitly not concurrency-safe.
 
+Pass `views=[MetricView(...)]` to `SingleOwnerMeterProvider` or
+`ConcurrentMeterProvider` to configure metric streams before registration.
+Import `MetricView` from `metrics.views`. For example,
+`MetricView("http.requests", "checkout", attribute_keys=["http.route"])`
+keeps only the route on that instrument in scopes named `checkout`.
+Instrument names are case-insensitive like instrument registration.
+`"*"` matches every name. The optional scope name matches exactly across
+versions and schema URLs. Unmatched instruments use their default aggregation.
+
+- `attribute_keys=None` preserves the normal attribute policy. An empty
+  list discards all user attributes. Filtering precedes validation and series
+  selection. Intentional omissions do not increase the dropped-attribute
+  diagnostic. Retained values remain subject to the normal privacy and size
+  checks. The SDK adds its reserved overflow marker separately.
+- `histogram_boundaries` limits the view to histograms and selects their
+  explicit bucket boundaries. An empty list creates only the final infinite
+  bucket. `drop=True` creates no stream and consumes no series budget.
+- The provider snapshots up to 32 views, with up to 128 allowlisted keys
+  per view. It rejects overlapping name and scope selectors at construction.
+  Each instrument produces at most one stream with its registered name.
+  Identical registrations share storage. Existing conflicting metadata
+  registrations retain their separate storage and diagnostic counter.
+  Prometheus rejects duplicate normalized family names across the scrape.
+  OTLP rejects conflicting names within an instrumentation scope.
+
 `metrics.reader.CumulativeMetricReader` takes an injected `Clock`, captures one
 start timestamp and uses one nondecreasing wall timestamp for every point in a
 collection. Collection is cumulative: failed or successful export never resets

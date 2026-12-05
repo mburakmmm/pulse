@@ -1,7 +1,7 @@
 import nox.protobuf
 import nox.strings
 from nox.protobuf import Writer
-from api.metrics import Counter, Histogram, Meter, MeterProvider, NoopMeter, UpDownCounter
+from api.metrics import Counter, Histogram, Meter, MeterProvider, NoopCounter, NoopHistogram, NoopMeter, NoopUpDownCounter, UpDownCounter
 from core.attributes import AttributeValue
 from core.errors import TelemetryError
 from core.limits import AttributeLimits, MetricLimits, RecordLimits
@@ -10,9 +10,10 @@ from metrics.cardinality import MetricBudget
 from metrics.collection_gate import MetricCollectionGate
 from metrics.counter_storage import CounterStorage, CounterStorageSnapshot
 from metrics.histogram_storage import HistogramStorage, HistogramStorageSnapshot
-from metrics.instruments import InstrumentDescriptor, InstrumentKind, InstrumentRegistry, RegistrationResult
+from metrics.instruments import InstrumentDescriptor, InstrumentKind, InstrumentRegistry
 from metrics.model import MetricCollection, MetricData, MetricSnapshot, snapshot_descriptor, snapshot_scope
 from metrics.updown_storage import UpDownStorage, UpDownStorageSnapshot
+from metrics.views import MetricView, MetricViewSet
 
 def default_histogram_boundaries() -> list[float]:
     return [0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 250.0, 500.0, 750.0, 1000.0, 2500.0, 5000.0, 7500.0, 10000.0]
@@ -97,11 +98,12 @@ class RecordingMeter(Meter):
     record_limits: RecordLimits
     budget: MetricBudget
     registry: InstrumentRegistry
+    _views: MetricViewSet
     counter_storages: dict[str, CounterStorage]
     updown_storages: dict[str, UpDownStorage]
     histogram_storages: dict[str, HistogramStorage]
 
-    def __init__(self, scope: InstrumentationScope, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, budget: MetricBudget, gate: MetricCollectionGate | None = None) -> None:
+    def __init__(self, scope: InstrumentationScope, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, budget: MetricBudget, gate: MetricCollectionGate | None = None, views: MetricViewSet | None = None) -> None:
         if gate is None:
             self.gate = MetricCollectionGate(0)
         else:
@@ -112,6 +114,10 @@ class RecordingMeter(Meter):
         self.record_limits = record_limits
         self.budget = budget
         self.registry = InstrumentRegistry()
+        if views is None:
+            self._views = MetricViewSet(None, attribute_limits, record_limits)
+        else:
+            self._views = views
         self.counter_storages = {}
         self.updown_storages = {}
         self.histogram_storages = {}
@@ -121,20 +127,16 @@ class RecordingMeter(Meter):
         self.gate.acquire()
         try:
             descriptor: InstrumentDescriptor = InstrumentDescriptor(name, InstrumentKind.Counter, unit, description, self.metric_limits)
-            classification: RegistrationResult = self.registry.classify(descriptor)
-            match classification:
-                case RegistrationResult.Existing(existing_key):
-                    return RecordingCounter(self.counter_storages[existing_key], self.gate)
-                case RegistrationResult.New(new_key):
-                    storage: CounterStorage = CounterStorage(self.attribute_limits, self.metric_limits, self.budget)
-                    self.counter_storages[new_key] = storage
-                    self.registry.commit(descriptor)
-                    return RecordingCounter(storage, self.gate)
-                case RegistrationResult.Conflict(conflict_key):
-                    conflict_storage: CounterStorage = CounterStorage(self.attribute_limits, self.metric_limits, self.budget)
-                    self.counter_storages[conflict_key] = conflict_storage
-                    self.registry.commit(descriptor)
-                    return RecordingCounter(conflict_storage, self.gate)
+            key: str = descriptor.key()
+            if key in self.counter_storages:
+                return RecordingCounter(self.counter_storages[key], self.gate)
+            view: MetricView = self._views.resolve(descriptor, self.scope.name)
+            if view.drop:
+                return NoopCounter()
+            storage: CounterStorage = CounterStorage(self.attribute_limits, self.metric_limits, self.budget, view.attribute_keys)
+            self.counter_storages[key] = storage
+            self.registry.commit(descriptor)
+            return RecordingCounter(storage, self.gate)
         finally:
             self.gate.unlock()
 
@@ -143,20 +145,16 @@ class RecordingMeter(Meter):
         self.gate.acquire()
         try:
             descriptor: InstrumentDescriptor = InstrumentDescriptor(name, InstrumentKind.UpDownCounter, unit, description, self.metric_limits)
-            classification: RegistrationResult = self.registry.classify(descriptor)
-            match classification:
-                case RegistrationResult.Existing(existing_key):
-                    return RecordingUpDownCounter(self.updown_storages[existing_key], self.gate)
-                case RegistrationResult.New(new_key):
-                    storage: UpDownStorage = UpDownStorage(self.attribute_limits, self.metric_limits, self.budget)
-                    self.updown_storages[new_key] = storage
-                    self.registry.commit(descriptor)
-                    return RecordingUpDownCounter(storage, self.gate)
-                case RegistrationResult.Conflict(conflict_key):
-                    conflict_storage: UpDownStorage = UpDownStorage(self.attribute_limits, self.metric_limits, self.budget)
-                    self.updown_storages[conflict_key] = conflict_storage
-                    self.registry.commit(descriptor)
-                    return RecordingUpDownCounter(conflict_storage, self.gate)
+            key: str = descriptor.key()
+            if key in self.updown_storages:
+                return RecordingUpDownCounter(self.updown_storages[key], self.gate)
+            view: MetricView = self._views.resolve(descriptor, self.scope.name)
+            if view.drop:
+                return NoopUpDownCounter()
+            storage: UpDownStorage = UpDownStorage(self.attribute_limits, self.metric_limits, self.budget, view.attribute_keys)
+            self.updown_storages[key] = storage
+            self.registry.commit(descriptor)
+            return RecordingUpDownCounter(storage, self.gate)
         finally:
             self.gate.unlock()
 
@@ -165,20 +163,22 @@ class RecordingMeter(Meter):
         self.gate.acquire()
         try:
             descriptor: InstrumentDescriptor = InstrumentDescriptor(name, InstrumentKind.Histogram, unit, description, self.metric_limits)
-            classification: RegistrationResult = self.registry.classify(descriptor)
-            match classification:
-                case RegistrationResult.Existing(existing_key):
-                    return RecordingHistogram(self.histogram_storages[existing_key], self.gate)
-                case RegistrationResult.New(new_key):
-                    storage: HistogramStorage = HistogramStorage(self.attribute_limits, self.metric_limits, self.record_limits, self.budget, default_histogram_boundaries())
-                    self.histogram_storages[new_key] = storage
-                    self.registry.commit(descriptor)
-                    return RecordingHistogram(storage, self.gate)
-                case RegistrationResult.Conflict(conflict_key):
-                    conflict_storage: HistogramStorage = HistogramStorage(self.attribute_limits, self.metric_limits, self.record_limits, self.budget, default_histogram_boundaries())
-                    self.histogram_storages[conflict_key] = conflict_storage
-                    self.registry.commit(descriptor)
-                    return RecordingHistogram(conflict_storage, self.gate)
+            key: str = descriptor.key()
+            if key in self.histogram_storages:
+                return RecordingHistogram(self.histogram_storages[key], self.gate)
+            view: MetricView = self._views.resolve(descriptor, self.scope.name)
+            if view.drop:
+                return NoopHistogram()
+            configured: list[float] | None = view.histogram_boundaries
+            boundaries: list[float] = []
+            if configured is not None:
+                boundaries = configured
+            else:
+                boundaries = default_histogram_boundaries()
+            storage: HistogramStorage = HistogramStorage(self.attribute_limits, self.metric_limits, self.record_limits, self.budget, boundaries, view.attribute_keys)
+            self.histogram_storages[key] = storage
+            self.registry.commit(descriptor)
+            return RecordingHistogram(storage, self.gate)
         finally:
             self.gate.unlock()
 
@@ -226,8 +226,9 @@ class SingleOwnerMeterProvider(MeterProvider):
     record_limits: RecordLimits
     budget: MetricBudget
     meters: dict[str, RecordingMeter]
+    _views: MetricViewSet
 
-    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, gate: MetricCollectionGate | None = None, max_scopes: int = 0) -> None:
+    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, gate: MetricCollectionGate | None = None, max_scopes: int = 0, views: list[MetricView] | None = None) -> None:
         if gate is None:
             self.gate = MetricCollectionGate(0)
         else:
@@ -238,6 +239,7 @@ class SingleOwnerMeterProvider(MeterProvider):
         self.record_limits = record_limits
         self.budget = MetricBudget(metric_limits)
         self.meters = {}
+        self._views = MetricViewSet(views, attribute_limits, record_limits)
 
     def get_meter(self, name: str, version: str | None, schema_url: str | None) -> Meter:
 
@@ -260,7 +262,7 @@ class SingleOwnerMeterProvider(MeterProvider):
             if self.max_scopes > 0 and len(self.meters) >= self.max_scopes:
                 raise TelemetryError("metric provider scope limit reached")
             scope: InstrumentationScope = InstrumentationScope(name, version, schema_url, {}, self.attribute_limits)
-            meter: RecordingMeter = RecordingMeter(scope, self.attribute_limits, self.metric_limits, self.record_limits, self.budget, self.gate)
+            meter: RecordingMeter = RecordingMeter(scope, self.attribute_limits, self.metric_limits, self.record_limits, self.budget, self.gate, self._views)
             self.meters[key] = meter
             return meter
         finally:
@@ -300,12 +302,13 @@ class SingleOwnerMeterProvider(MeterProvider):
             self.gate.unlock()
 
 class ConcurrentMeterProvider(SingleOwnerMeterProvider):
-    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, lock_wait_ms: int = 1000, max_scopes: int = 256) -> None:
+    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, lock_wait_ms: int = 1000, max_scopes: int = 256, views: list[MetricView] | None = None) -> None:
         if lock_wait_ms <= 0:
             raise TelemetryError("concurrent metric lock wait must be positive")
         if max_scopes <= 0 or max_scopes > 4096:
             raise TelemetryError("concurrent metric scope limit must be within 1..4096")
-        super().__init__(attribute_limits, metric_limits, record_limits, MetricCollectionGate(lock_wait_ms), max_scopes)
+        super().__init__(attribute_limits, metric_limits, record_limits, None, max_scopes, views)
+        self.gate = MetricCollectionGate(lock_wait_ms)
 
     def close_after_join(self) -> None:
 

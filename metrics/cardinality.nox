@@ -79,6 +79,15 @@ def overflow_attribute_set(limits: AttributeLimits) -> AttributeSet:
         raise TelemetryError("attribute limits cannot represent the required metric overflow series")
     return attributes
 
+def snapshot_metric_attributes(values: dict[str, AttributeValue], limits: AttributeLimits, keys: list[str] | None) -> AttributeSet:
+    if keys is None:
+        return snapshot_attributes(values, limits, True)
+    allowed: dict[str, AttributeValue] = {}
+    for key in keys:
+        if key in values:
+            allowed[key] = values[key]
+    return snapshot_attributes(allowed, limits, True)
+
 def estimated_series_bytes(key: str, attributes: AttributeSet, aggregation_bytes: int) -> int:
     if aggregation_bytes <= 0:
         raise TelemetryError("aggregation byte estimate must be positive")

@@ -28,6 +28,12 @@ Status: The vendored schemas, independent protobuf fixtures and real Collector v
 
 ## Selection notes
 
+- Metric views implement a subset of the pinned SDK contract. Pulse supports
+  exact instrument and meter names, the match-all instrument selector,
+  attribute allowlists, explicit histogram bounds and drop aggregation.
+  Pulse rejects overlapping selectors at configuration time. Stream renaming,
+  fan-out and combined views are deferred.
+
 - OpenTelemetry specification `v1.62.0` was the latest immutable release observed on 2026-11-07. Pulse will implement only the stable portions it explicitly advertises; pinning a repository version does not promote development features to supported status.
 - OTLP protobuf `v1.11.1` was the latest immutable release observed on 2026-11-07. Only traces and metrics messages required by Pulse are in scope.
 - Semantic conventions versioning is independent from the core specification and is pinned separately.

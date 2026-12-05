@@ -21,6 +21,10 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Added
 
+- Configure bounded metric views at provider creation with instrument and
+  scope selectors, attribute allowlists, custom histogram buckets and drop
+  aggregation.
+
 - Add optional head sampling with AlwaysOn, AlwaysOff, deterministic
   TraceIdRatioBased and configurable ParentBased policies.
 - Add synchronous simple span processing with exporter timeout budgets and

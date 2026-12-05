@@ -1,8 +1,8 @@
-from core.attributes import AttributeSet, AttributeValue, is_finite, snapshot_attributes
+from core.attributes import AttributeSet, AttributeValue, is_finite
 from core.errors import TelemetryError
 from core.limits import AttributeLimits, MetricLimits, RecordLimits
 from metrics.aggregator import MAX_INT
-from metrics.cardinality import CardinalityTracker, MetricBudget, SeriesRoute, estimated_series_bytes, overflow_attribute_set
+from metrics.cardinality import snapshot_metric_attributes, CardinalityTracker, MetricBudget, SeriesRoute, estimated_series_bytes, overflow_attribute_set
 from metrics.histogram import ExplicitHistogramAggregation, HistogramSnapshot
 from metrics.series import canonical_series_key, copy_attribute_set
 
@@ -41,6 +41,7 @@ class HistogramStorageSnapshot:
 
 class HistogramStorage:
     attribute_limits: AttributeLimits
+    attribute_keys: list[str] | None
     record_limits: RecordLimits
     boundaries: list[float]
     tracker: CardinalityTracker
@@ -48,7 +49,7 @@ class HistogramStorage:
     overflow_series: HistogramSeries
     dropped_attributes: int
 
-    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, budget: MetricBudget, boundaries: list[float]) -> None:
+    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, budget: MetricBudget, boundaries: list[float], attribute_keys: list[str] | None = None) -> None:
         overflow_attributes: AttributeSet = overflow_attribute_set(attribute_limits)
         overflow_key: str = canonical_series_key(overflow_attributes)
         overflow_series: HistogramSeries = HistogramSeries(overflow_attributes, boundaries, record_limits.max_histogram_boundaries)
@@ -58,6 +59,7 @@ class HistogramStorage:
         aggregation_bytes: int = histogram_aggregation_estimated_bytes(len(boundary_copy))
         overflow_bytes: int = estimated_series_bytes(overflow_key, overflow_attributes, aggregation_bytes)
         self.attribute_limits = attribute_limits
+        self.attribute_keys = attribute_keys
         self.record_limits = record_limits
         self.boundaries = boundary_copy
         self.tracker = CardinalityTracker(metric_limits.max_series_per_instrument - 1, budget, overflow_key, overflow_bytes)
@@ -69,7 +71,7 @@ class HistogramStorage:
 
         if not is_finite(value):
             raise TelemetryError("histogram measurements must be finite")
-        attributes: AttributeSet = snapshot_attributes(values, self.attribute_limits, True)
+        attributes: AttributeSet = snapshot_metric_attributes(values, self.attribute_limits, self.attribute_keys)
         self.note_dropped_attributes(attributes.dropped_count)
         key: str = canonical_series_key(attributes)
         aggregation_bytes: int = histogram_aggregation_estimated_bytes(len(self.boundaries))

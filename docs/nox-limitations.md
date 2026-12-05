@@ -370,6 +370,24 @@ design boundaries.
 - Pulse behavior: the client takes an optional compression enum and
   resolves `None` to identity inside its constructor.
 
+### NOX-TYPE-009 — Conditional assignment keeps the declared optional type
+
+- Status: `DESIGN-LIMIT`, reproduced with `noxc check` on NOX
+  `2.2.126` and `2.2.193`. Both report `TypeMismatch` at the call to
+  `use` below.
+
+  ```nox
+  def use(items: list[float]) -> int:
+      return len(items)
+  def count(items: list[float] | None) -> int:
+      if items is None:
+          items = []
+      return use(items)
+  ```
+
+- Pulse assigns the configured or default boundaries into a separate
+  non-optional local before constructing histogram storage.
+
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
 - Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
@@ -567,6 +585,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — Collector outage and recovery | No new NOX limitation observed | Two-backend 60-second loopback outage, bounded trace retries, shutdown and real Collector file capture |
 | Phase 8 — Endpoint trust policy | `NOX-HTTP-007` on 2.2.126 and 2.2.183 | Stream signature and checker probes, IP-literal allowlist tests and real loopback export |
 | Phase 8 — OTLP gzip requests | `NOX-TYPE-008` on 2.2.126 and 2.2.183 | Checker probe and two-backend gzip round-trip with independent decoding and Collector 0.166.0 |
+| Phase 9 — metric views | `NOX-TYPE-009` on 2.2.126 and 2.2.193 | Checker probe and separate histogram boundary local |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

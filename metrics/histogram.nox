@@ -20,6 +20,24 @@ class HistogramSnapshot:
         self.minimum = minimum
         self.maximum = maximum
 
+def snapshot_histogram_boundaries(boundaries: list[float], max_boundaries: int) -> list[float]:
+    if max_boundaries <= 0:
+        raise TelemetryError("max_boundaries must be positive")
+    if len(boundaries) > max_boundaries:
+        raise TelemetryError("histogram boundaries exceed max_boundaries")
+    boundary_copy: list[float] = []
+    previous: float = 0.0
+    has_previous: bool = False
+    for boundary in boundaries:
+        if not is_finite(boundary):
+            raise TelemetryError("histogram boundaries must be finite")
+        if has_previous and boundary <= previous:
+            raise TelemetryError("histogram boundaries must be strictly increasing")
+        boundary_copy.append(boundary)
+        previous = boundary
+        has_previous = True
+    return boundary_copy
+
 class ExplicitHistogramAggregation:
     boundaries: list[float]
     bucket_counts: list[int]
@@ -30,22 +48,7 @@ class ExplicitHistogramAggregation:
     maximum: float
 
     def __init__(self, boundaries: list[float], max_boundaries: int) -> None:
-        if max_boundaries <= 0:
-            raise TelemetryError("max_boundaries must be positive")
-        if len(boundaries) > max_boundaries:
-            raise TelemetryError("histogram boundaries exceed max_boundaries")
-        boundary_copy: list[float] = []
-        previous: float = 0.0
-        has_previous: bool = False
-        for boundary in boundaries:
-            if not is_finite(boundary):
-                raise TelemetryError("histogram boundaries must be finite")
-            if has_previous and boundary <= previous:
-                raise TelemetryError("histogram boundaries must be strictly increasing")
-            boundary_copy.append(boundary)
-            previous = boundary
-            has_previous = True
-
+        boundary_copy: list[float] = snapshot_histogram_boundaries(boundaries, max_boundaries)
         counts: list[int] = []
         index: int = 0
         while index <= len(boundary_copy):

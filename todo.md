@@ -471,10 +471,10 @@ Amaç: Views, bağımsız readers ve doğru delta temporality.
 
 Bağımlılık: `v0.2.0`, `v0.8.0`.
 
-- [ ] Name/scope selector'lü views.
-- [ ] Aggregation override, attribute allowlist ve histogram boundaries.
-- [ ] Invalid/overlapping views ve duplicate export-name politikası.
-- [ ] Views measurement başlamadan deterministik resolve ediliyor.
+- [x] Enstrüman adı, `*` ve tam kapsam adı seçicili view’lar.
+- [x] Drop aggregation, öznitelik izin listesi ve özel histogram sınırları.
+- [x] Geçersiz ve çakışan view’lar sağlayıcı kurulurken reddediliyor. Prometheus ve OTLP’nin dışa aktarma adı çakışma politikaları belgelendi.
+- [x] View’lar enstrüman kaydında çözülüyor. İzin listesi kardinalite hesabından önce uygulanıyor. QBE ve LLVM testleri Prometheus çıktısını ve eşzamanlı kayıt altında özel kovaları doğruladı.
 - [ ] SDK internal metrics kullanıcı metrics'inden ayrılıyor.
 - [ ] Reader başına bağımsız cumulative state.
 - [ ] Reader başına bağımsız delta checkpoints.

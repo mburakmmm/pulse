@@ -1,7 +1,7 @@
-from core.attributes import AttributeSet, AttributeValue, snapshot_attributes
+from core.attributes import AttributeSet, AttributeValue
 from core.limits import AttributeLimits, MetricLimits
 from metrics.aggregator import MAX_INT, UpDownCounterAggregation
-from metrics.cardinality import CardinalityTracker, MetricBudget, SeriesRoute, estimated_series_bytes, overflow_attribute_set
+from metrics.cardinality import snapshot_metric_attributes, CardinalityTracker, MetricBudget, SeriesRoute, estimated_series_bytes, overflow_attribute_set
 from metrics.series import canonical_series_key, copy_attribute_set
 
 UPDOWN_AGGREGATION_ESTIMATED_BYTES: int = 256
@@ -36,16 +36,18 @@ class UpDownStorageSnapshot:
 
 class UpDownStorage:
     attribute_limits: AttributeLimits
+    attribute_keys: list[str] | None
     tracker: CardinalityTracker
     series: dict[str, UpDownSeries]
     overflow_series: UpDownSeries
     dropped_attributes: int
 
-    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, budget: MetricBudget) -> None:
+    def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, budget: MetricBudget, attribute_keys: list[str] | None = None) -> None:
         overflow_attributes: AttributeSet = overflow_attribute_set(attribute_limits)
         overflow_key: str = canonical_series_key(overflow_attributes)
         overflow_bytes: int = estimated_series_bytes(overflow_key, overflow_attributes, UPDOWN_AGGREGATION_ESTIMATED_BYTES)
         self.attribute_limits = attribute_limits
+        self.attribute_keys = attribute_keys
         self.tracker = CardinalityTracker(metric_limits.max_series_per_instrument - 1, budget, overflow_key, overflow_bytes)
         self.series = {}
         self.overflow_series = UpDownSeries(overflow_attributes)
@@ -53,7 +55,7 @@ class UpDownStorage:
 
     def record(self, value: int, values: dict[str, AttributeValue]) -> None:
 
-        attributes: AttributeSet = snapshot_attributes(values, self.attribute_limits, True)
+        attributes: AttributeSet = snapshot_metric_attributes(values, self.attribute_limits, self.attribute_keys)
         self.note_dropped_attributes(attributes.dropped_count)
         key: str = canonical_series_key(attributes)
         series_bytes: int = estimated_series_bytes(key, attributes, UPDOWN_AGGREGATION_ESTIMATED_BYTES)

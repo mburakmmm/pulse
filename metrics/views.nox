@@ -1,0 +1,75 @@
+import nox.strings
+from core.attributes import is_sensitive_key
+from core.errors import TelemetryError
+from core.limits import AttributeLimits, RecordLimits
+from metrics.histogram import snapshot_histogram_boundaries
+from metrics.instruments import InstrumentDescriptor, InstrumentKind, validate_instrument_name
+
+class MetricView:
+    instrument_name: str
+    scope_name: str | None
+    attribute_keys: list[str] | None
+    histogram_boundaries: list[float] | None
+    drop: bool
+
+    def __init__(self, instrument_name: str = "*", scope_name: str | None = None, attribute_keys: list[str] | None = None, histogram_boundaries: list[float] | None = None, drop: bool = False) -> None:
+        self.instrument_name = instrument_name
+        self.scope_name = scope_name
+        self.attribute_keys = attribute_keys
+        self.histogram_boundaries = histogram_boundaries
+        self.drop = drop
+
+    def matches(self, descriptor: InstrumentDescriptor, scope_name: str) -> bool:
+        return (self.instrument_name == "*" or self.instrument_name == descriptor.normalized_name) and (self.scope_name is None or self.scope_name == scope_name) and (self.histogram_boundaries is None or descriptor.kind == InstrumentKind.Histogram)
+
+def snapshot_metric_views(views: list[MetricView] | None, attributes: AttributeLimits, records: RecordLimits) -> list[MetricView]:
+    result: list[MetricView] = []
+    if views is None:
+        return result
+    if len(views) > 32:
+        raise TelemetryError("metric views exceed the provider limit of 32")
+    for view in views:
+        name: str = view.instrument_name
+        if name != "*":
+            validate_instrument_name(name)
+            name = name.lower()
+        scope: str | None = view.scope_name
+        if scope is not None:
+            if scope == "" or nox.strings.byte_len(scope) > 1024:
+                raise TelemetryError("metric view scope name must contain 1 to 1024 bytes")
+        if view.drop and (view.attribute_keys is not None or view.histogram_boundaries is not None):
+            raise TelemetryError("drop metric view cannot configure an attribute allowlist or buckets")
+        for previous in result:
+            if (previous.instrument_name == "*" or name == "*" or previous.instrument_name == name) and (previous.scope_name is None or scope is None or previous.scope_name == scope):
+                raise TelemetryError("metric view selectors overlap")
+        keys: list[str] | None = view.attribute_keys
+        key_copy: list[str] | None = None
+        if keys is not None:
+            if len(keys) > 128:
+                raise TelemetryError("metric view attribute allowlist exceeds 128 keys")
+            owned_keys: list[str] = []
+            for key in keys:
+                if key == "" or nox.strings.byte_len(key) > attributes.max_key_bytes or is_sensitive_key(key) or key == "otel.metric.overflow":
+                    raise TelemetryError("invalid metric view attribute key")
+                if key in owned_keys:
+                    raise TelemetryError("duplicate metric view attribute key")
+                owned_keys.append(key)
+            key_copy = owned_keys
+        boundaries: list[float] | None = view.histogram_boundaries
+        boundary_copy: list[float] | None = None
+        if boundaries is not None:
+            boundary_copy = snapshot_histogram_boundaries(boundaries, records.max_histogram_boundaries)
+        result.append(MetricView(name, scope, key_copy, boundary_copy, view.drop))
+    return result
+
+class MetricViewSet:
+    _views: list[MetricView]
+
+    def __init__(self, views: list[MetricView] | None, attributes: AttributeLimits, records: RecordLimits) -> None:
+        self._views = snapshot_metric_views(views, attributes, records)
+
+    def resolve(self, descriptor: InstrumentDescriptor, scope_name: str) -> MetricView:
+        for view in self._views:
+            if view.matches(descriptor, scope_name):
+                return view
+        return MetricView()

@@ -29,6 +29,7 @@ Phase 9 covers metric views, independent readers and delta temporality.
 | Typed attributes, resources, scopes, clocks and secure IDs | Implemented and tested on QBE + LLVM |
 | No-op metrics and tracing API | Implemented; no import-time network or worker activity |
 | Counter, UpDownCounter and explicit-boundary Histogram | Experimental single-owner and opt-in concurrent providers |
+| Metric views | Experimental selectors by instrument and scope name, attribute allowlists, custom histogram buckets and drop aggregation |
 | Cardinality and aggregation-memory bounds | Implemented with deterministic overflow routing |
 | Cumulative metric reader | Implemented with deterministic collection timestamps |
 | In-memory and console metric exporters | Experimental, bounded and tested on QBE + LLVM |

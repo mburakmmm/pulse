@@ -14,6 +14,7 @@ from metrics.histogram_storage import HistogramStorageSnapshot
 from metrics.model import MetricCollection, MetricData
 from metrics.provider import ConcurrentMeterProvider, RecordingMeter
 from metrics.reader import CumulativeMetricReader
+from metrics.views import MetricView
 
 class WorkerInput:
     provider: ConcurrentMeterProvider
@@ -40,7 +41,7 @@ async def record_metrics(input: WorkerInput) -> None:
         counter.add(1, {"route": AttributeValue.Text(str(index))})
         active.add(2, {})
         active.add(-1, {})
-        latency.record(5.0, {})
+        latency.record(5.0, {"request.id": AttributeValue.Text(str(index))})
         index += 1
         if index == 1:
             stage.compare_and_swap(0, 1)
@@ -48,6 +49,9 @@ async def record_metrics(input: WorkerInput) -> None:
 
 def check_histogram(snapshot: HistogramStorageSnapshot) -> None:
     for point in snapshot.points:
+        nox.test.assert_eq_int(point.attributes.len(), 0, "concurrent view filters dimensions before aggregation")
+        nox.test.assert_eq_int(len(point.data.boundaries), 1, "concurrent registration applies custom histogram boundaries")
+        nox.test.assert_eq_float(point.data.boundaries[0], 5.0, "concurrent histogram retains the configured boundary")
         bucket_total: int = 0
         for count in point.data.bucket_counts:
             bucket_total += count
@@ -78,7 +82,8 @@ async def scrape_metrics(input: WorkerInput) -> None:
         index += 1
 
 async def run_probe() -> None:
-    provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), MetricLimits(4, 12, 1048576, 1023), default_record_limits(), 5000, 1)
+    views: list[MetricView] = [MetricView("latency", "shared", attribute_keys=[], histogram_boundaries=[5.0])]
+    provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), MetricLimits(4, 12, 1048576, 1023), default_record_limits(), 5000, 1, views)
     stage: AtomicInt = nox.atomic.new_int(0)
     input: WorkerInput = WorkerInput(provider, stage.handle)
     first: ThreadHandle[None] = nox.thread.start(record_metrics, input)

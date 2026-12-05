@@ -1,0 +1,101 @@
+import nox.strings
+import nox.test
+from api.metrics import Counter, Histogram, UpDownCounter
+from core.attributes import AttributeValue
+from core.errors import TelemetryError
+from core.limits import default_attribute_limits, default_metric_limits, default_record_limits
+from exporters.prometheus import render_metrics
+from metrics.counter_storage import CounterStorageSnapshot
+from metrics.histogram_storage import HistogramStorageSnapshot
+from metrics.model import MetricCollection, MetricSnapshot
+from metrics.provider import ConcurrentMeterProvider, RecordingMeter, SingleOwnerMeterProvider
+from metrics.views import MetricView
+
+def expect_invalid_views(views: list[MetricView]) -> None:
+    rejected: bool = False
+    try:
+        SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), views=views)
+    except TelemetryError:
+        rejected = True
+    nox.test.assert_true(rejected, "invalid views are rejected before a meter is created")
+
+expect_invalid_views([MetricView("bad*")])
+expect_invalid_views([MetricView(scope_name="")])
+expect_invalid_views([MetricView("A"), MetricView("a", "scope")])
+expect_invalid_views([MetricView("*", "scope"), MetricView("a", "scope")])
+expect_invalid_views([MetricView(attribute_keys=["route", "route"])])
+expect_invalid_views([MetricView(attribute_keys=["Authorization"])])
+expect_invalid_views([MetricView(attribute_keys=["otel.metric.overflow"])])
+expect_invalid_views([MetricView(histogram_boundaries=[2.0, 2.0])])
+expect_invalid_views([MetricView(histogram_boundaries=[float("inf")])])
+expect_invalid_views([MetricView(histogram_boundaries=[1.0], drop=True)])
+
+keys: list[str] = ["route"]
+buckets: list[float] = [1.0, 2.0]
+request_view: MetricView = MetricView("Request.Count", "checkout", attribute_keys=keys)
+views: list[MetricView] = [request_view, MetricView("Request.Count", "admin", attribute_keys=[]), MetricView("latency", "checkout", histogram_boundaries=buckets), MetricView("ignored", "checkout", drop=True)]
+provider: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), views=views)
+keys[0] = "request.id"
+buckets[0] = 0.0
+request_view.drop = True
+views[0] = MetricView("Request.Count", "checkout", drop=True)
+
+checkout: RecordingMeter = provider.get_recording_meter("checkout", "1.0", None)
+counter: Counter = checkout.create_counter("request.count", "1", "request count")
+same: Counter = checkout.create_counter("REQUEST.COUNT", "1", "request count")
+counter.add(2, {"route": AttributeValue.Text("cart"), "request.id": AttributeValue.Text("one"), "authorization": AttributeValue.Text("secret")})
+same.add(3, {"route": AttributeValue.Text("cart"), "request.id": AttributeValue.Text("two")})
+points: CounterStorageSnapshot = checkout.counter_snapshot("Request.Count", "1", "request count")
+nox.test.assert_eq_int(len(points.points), 1, "filter collapses series before cardinality routing")
+nox.test.assert_eq_int(points.points[0].total, 5, "duplicate instrument handles retain filtered totals")
+nox.test.assert_eq_int(len(points.points[0].attributes.entries), 1, "only selected attributes are retained")
+nox.test.assert_eq_str(points.points[0].attributes.entries[0].key, "route", "configuration owns an independent allowlist")
+nox.test.assert_eq_int(points.overflow_measurements, 0, "filtered measurements did not use overflow")
+
+admin: RecordingMeter = provider.get_recording_meter("admin", None, None)
+admin_counter: Counter = admin.create_counter("request.count", "1", "request count")
+admin_counter.add(1, {"route": AttributeValue.Text("admin")})
+nox.test.assert_eq_int(admin.counter_snapshot("request.count", "1", "request count").points[0].attributes.len(), 0, "empty allowlist preserves no user attributes")
+other: RecordingMeter = provider.get_recording_meter("Checkout", None, None)
+other_counter: Counter = other.create_counter("request.count", "1", "request count")
+other_counter.add(1, {"request.id": AttributeValue.Text("one")})
+other_counter.add(1, {"request.id": AttributeValue.Text("two")})
+nox.test.assert_eq_int(len(other.counter_snapshot("request.count", "1", "request count").points), 2, "scope matching is exact and unmatched instruments keep defaults")
+
+latency: Histogram = checkout.create_histogram("latency", "ms", "latency")
+latency.record(1.0, {})
+latency.record(2.0, {})
+latency.record(3.0, {})
+histograms: HistogramStorageSnapshot = checkout.histogram_snapshot("latency", "ms", "latency")
+nox.test.assert_eq_float(histograms.points[0].data.boundaries[0], 1.0, "configuration owns an independent boundary list")
+nox.test.assert_eq_int(histograms.points[0].data.bucket_counts[0], 1, "first exact boundary is inclusive")
+nox.test.assert_eq_int(histograms.points[0].data.bucket_counts[1], 1, "second exact boundary is inclusive")
+nox.test.assert_eq_int(histograms.points[0].data.bucket_counts[2], 1, "finite boundaries retain a final overflow bucket")
+
+reserved: int = provider.budget.reserved_series
+omitted: UpDownCounter = checkout.create_up_down_counter("ignored", "1", "ignored")
+omitted.add(-30, {})
+nox.test.assert_eq_int(provider.budget.reserved_series, reserved, "drop aggregation allocates no series")
+nox.test.assert_eq_int(len(provider.collection_snapshot(0, 1).metrics), 4, "drop produces no metric stream")
+collection: MetricCollection = provider.collection_snapshot(0, 1)
+collision_rejected: bool = False
+try:
+    render_metrics(collection, 4096)
+except TelemetryError:
+    collision_rejected = True
+nox.test.assert_true(collision_rejected, "views preserve the Prometheus family collision policy across scopes")
+checkout_metrics: list[MetricSnapshot] = []
+for metric in collection.metrics:
+    if metric.scope.name == "checkout":
+        checkout_metrics.append(metric)
+scrape: str = render_metrics(MetricCollection(0, 1, checkout_metrics), 4096)
+nox.test.assert_true(nox.strings.contains(scrape, "request_count_total{route=\"cart\"} 5"), "Prometheus exposes the filtered series")
+nox.test.assert_true(nox.strings.contains(scrape, "latency_milliseconds_bucket{le=\"2.0\"} 2"), "Prometheus exposes configured buckets")
+nox.test.assert_true(not nox.strings.contains(scrape, "secret") and not nox.strings.contains(scrape, "ignored"), "Prometheus omits private values and dropped streams")
+provider.close_after_join()
+
+wildcard: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), views=[MetricView("*", "quiet", drop=True)])
+quiet: RecordingMeter = wildcard.get_recording_meter("quiet", None, None)
+quiet.create_counter("hidden", "1", "ignored").add(1, {})
+quiet.create_histogram("also.hidden", "ms", "ignored").record(1.0, {})
+nox.test.assert_eq_int(len(wildcard.collection_snapshot(0, 1).metrics), 0, "a scoped wildcard suppresses all instrument kinds")
