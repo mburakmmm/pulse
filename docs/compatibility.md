@@ -696,6 +696,22 @@ passed all ten jobs for `a2a630617f8fdd3eab2be074238374c4c16b95c2`.
 The view and concurrency tests ran on LLVM and QBE in the macOS ARM64,
 Linux x64, Linux ARM64 and Windows x64 core suites.
 
+## Metric SDK diagnostics
+
+The diagnostic snapshot and concurrency tests passed with NOX 2.2.126
+on macOS ARM64 on both backends. The tests verify saturating provider-local
+counters, detached read snapshots, rejection of caller-supplied overflow
+markers, real overflow points in the Prometheus output, and a diagnostic
+read inside a failing exporter. That fixture observed exactly one export
+call. The concurrent provider test compares the provider and instrument
+overflow counts after all recorders join.
+
+[CI #58](https://github.com/mburakmmm/pulse/actions/runs/47566126892)
+passed all ten jobs for `725c72bcf9f5155c921fef0c683585049885aa0b`.
+The core suite passed on LLVM and QBE across macOS ARM64, Linux x64,
+Linux ARM64 and Windows x64. Prometheus and real Collector conformance
+also passed.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
