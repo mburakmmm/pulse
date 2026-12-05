@@ -461,7 +461,7 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 Çıkış kapısı:
 
 - [x] Collector’ın dosya çıktısında iki sinyalin alanları doğrulandı. [CI #51 Collector işi](https://github.com/mburakmmm/pulse/actions/runs/47521039798/job/145677235100)
-- [x] Gerçek Collector endpoint’i en az 60 saniye erişilemez kaldı. LLVM ve QBE kuyruk, retry, flush, shutdown ve toparlanma kapılarını geçti.
+- [x] Gerçek Collector endpoint’i en az 60 saniye erişilemez kaldı. LLVM ve QBE kuyruk, retry, flush, shutdown ve toparlanma kapılarını geçti. [CI #53 Collector işi](https://github.com/mburakmmm/pulse/actions/runs/47522550651/job/145681912034)
 - [x] Gerçek HTTP akışındaki partial rejection, ret sayısıyla dönüyor ve tam başarı sayılmıyor.
 
 ### `v0.9.0` — Faz 9: gelişmiş metrics

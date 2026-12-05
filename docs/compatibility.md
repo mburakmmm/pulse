@@ -644,6 +644,14 @@ On macOS ARM64 with NOX 2.2.126, the measured outages lasted 60.930
 seconds on LLVM and 60.996 seconds on QBE. Each run completed 160 failed
 batches and 160 bounded retries before recovering.
 
+[CI #53's Linux x64 Collector job](https://github.com/mburakmmm/pulse/actions/runs/47522550651/job/145681912034)
+measured 60.208 seconds on LLVM and 60.242 seconds on QBE. Each run
+reported 478 failed batches and 478 retries, then delivered the
+recovered span with private attributes filtered.
+The [full CI workflow](https://github.com/mburakmmm/pulse/actions/runs/47522550651)
+passed all ten jobs for `1f7edcb633067e381137acd9d2338a8689a8da82`,
+including core suites on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
