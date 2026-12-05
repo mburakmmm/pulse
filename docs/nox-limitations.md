@@ -183,8 +183,8 @@ design boundaries.
 - Status: `CLOSED` in NOX `2.1.18`; re-verified on `2.1.64`.
 - Result: `nox.protobuf.Writer` and `Reader` implement official wire types,
   malformed-input errors and byte-exact `to_str`/`to_bytes` paths.
-- Remaining Pulse work: pin OTLP schemas and prove emitted OTLP with an independent
-  decoder and real Collector before advertising interoperability.
+- Pulse verifies emitted OTLP with pinned schemas, an independent
+  decoder and the Collector 0.166.0 trace and metrics pipelines.
 
 ### NOX-CAP-PROTOBUF-002 — No packed fixed-width Writer helpers
 
@@ -498,7 +498,6 @@ design boundaries.
 
 - `AUDIT-PENDING`: system-trusted TLS success and isolated hostname mismatch on all
   supported CI platforms.
-- `AUDIT-PENDING`: real Collector OTLP/HTTP trace and metric interoperability.
 - `AUDIT-PENDING`: optional OTLP/gRPC Collector interoperability.
 - `AUDIT-PENDING`: UDP loopback on each supported POSIX platform if Pulse later adds
   a UDP exporter. UDP is not required for the initial release.
@@ -534,6 +533,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — bounded OTLP/HTTP response reads | `NOX-HTTP-001` and `NOX-STR-003` on 2.2.126 | Chunked read cap and operation timeout reserve verified with fragmented, oversized and slowly delivered loopback responses |
 | Phase 8 — HTTPS headers and exporter adapters | No new NOX limitation observed | QBE and LLVM unit tests for header validation and span batch / cumulative reader integration |
 | Phase 8 — OTLP Retry-After | `NOX-HTTP-006` on 2.2.126 | Public header dictionary source audit with visible duplicate, HTTP date, saturated delay and budget tests |
+| Phase 8 — real OTLP/HTTP Collector | No new NOX limitation observed | Collector 0.166.0 JSON file export verifies QBE and LLVM trace and metric payloads |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

@@ -1,12 +1,13 @@
 # Standards matrix
 
-Status: The trace and metrics transport schemas and independent fixtures are vendored and verified. Encoder conformance remains Phase 7 work.
+Status: The vendored schemas, independent protobuf fixtures and real Collector verification cover OTLP/HTTP trace and cumulative metric export.
 
 | Contract | Exact version / commit | Pulse surface | Status |
 |---|---|---|---|
 | NOX language and stdlib | `2.2.126`, `2dae3dc90efb98608c61061fe3f5c51f66638176` | All modules | Pinned with QBE/LLVM regressions and exact build identity |
 | OpenTelemetry specification | `v1.62.0`, `18c5c1706e346fec3bdb5e135a6e3a78f461e586` | API/SDK semantics and Prometheus unit translation | Pinned; metric-name unit table/rate/annotation rules implemented |
 | OTLP protocol/protobuf | `v1.11.1`, `b3f75588eb23c5fca62264edd05d382de49beb1a` | Traces and metrics encoding | Vendored service schemas and imports with SHA-256 checksums. Independent fixtures verified with protoc 36.2. |
+| OpenTelemetry Collector | `v0.166.0` | OTLP/HTTP trace and cumulative metric receiver | Official archives verified by SHA-256. Collector-written JSON checks both signals. |
 | OpenTelemetry semantic conventions | `v1.45.0`, `fb30ca17193b551473b1f43c315482918ab6987c` | HTTP/DB/resource attributes | Pinned |
 | W3C Trace Context | Recommendation, 23 November 2021 | `traceparent`, `tracestate` | Bounded parsing and pair injection covered by adapted W3C fixtures, property tests and fuzz cases. |
 | W3C Baggage | Candidate Recommendation Snapshot, 30 May 2024 | Baggage propagation | Bounded codec and destination allowlists covered by adapted W3C fixtures, property tests and fuzz cases. |
@@ -49,5 +50,5 @@ This table will expand with each phase. No feature is advertised merely because 
 | Tracing | Lifecycle, bounded copies, and head sampling with independent ratio vectors and parent decisions | Exact diagnostic JSON assertion | Pending | Single-owner with task cancellation cleanup | OTLP deferred |
 | W3C propagation | Not implemented | Not implemented | Not implemented | Not implemented | Not implemented |
 | Prometheus | Pure renderer/handler + allowlisted `target_info` pass | Text 0.0.4 pass | Malformed/bound/sensitive-resource/HTTP checks pass | Shared recording and snapshot rendering gate | promtool 3.16.0 golden + real HTTP body pass; listener exposure application-owned |
-| OTLP protobuf/HTTP | Trace batch and cumulative metrics exporters with record and byte budgets | Independent protoc decodes both signals on LLVM and QBE | Exact loopback POST for both routes, bounded streams, HTTPS header validation and redirect rejection | Encoders and injected HTTP exporters tested in cross-platform core CI | Collector validation pending |
+| OTLP protobuf/HTTP | Trace batch and cumulative metrics exporters with record and byte budgets | Independent protoc decodes both signals on LLVM and QBE | Exact loopback POST, bounded streams, HTTPS header validation and redirect rejection | Encoders and injected HTTP exporters tested in cross-platform core CI | Collector 0.166.0 stores expected records from LLVM and QBE |
 

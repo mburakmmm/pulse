@@ -15,14 +15,14 @@ backends.
 > [!WARNING]
 > Pulse is pre-1.0 and experimental. Shared metric recording is opt-in via
 > `ConcurrentMeterProvider`. Applications own their Prometheus listeners and
-> can configure loopback with pinned NOX. Recording spans are experimental and
-> support local in-memory and console exporters. Trace propagation and OTLP
-> remain planned.
+> can configure loopback with pinned NOX. Tracing, W3C propagation and
+> the OTLP/HTTP exporters are experimental.
 
 ## Project status
 
-The bounded cumulative metrics local exit gate (`v0.2.0`) is complete. Development
-is now in `v0.3.0`, beginning with a bounded Prometheus text renderer.
+Development is in Phase 8 for OTLP/HTTP. Trace and metrics exporters have
+passed the real Collector interoperability test. See the roadmap for
+the remaining Phase 8 gates.
 
 | Capability | Current state |
 |---|---|
@@ -35,7 +35,7 @@ is now in `v0.3.0`, beginning with a bounded Prometheus text renderer.
 | Prometheus exposition | Experimental text 0.0.4 renderer with pinned unit suffixes + pure scrape handler; real QBE/LLVM HTTP integration and promtool 3.16.0 pass, listener remains application-owned |
 | Tracing | Experimental parent context, span kinds, status, events, links, bounded local snapshots and optional head sampling |
 | W3C propagation | Experimental `traceparent`, bounded `tracestate`, and opt-in Baggage forwarding by destination allowlist. |
-| OTLP/HTTP traces and metrics | Planned for `v0.7.0`–`v0.8.0` |
+| OTLP/HTTP traces and metrics | Experimental protobuf exporters verified against OpenTelemetry Collector 0.166.0 on QBE and LLVM |
 | Concurrent recording provider | Experimental bounded gate, consistent snapshots and explicit post-join close |
 
 The evidence-gated roadmap is maintained in [`todo.md`](todo.md). Compiler and
@@ -160,7 +160,7 @@ The dependency rules and rationale are documented in
 2. Complete general concurrent collection and production listener deployment guidance.
 3. Implement tracing, explicit context and W3C propagation.
 4. Add bounded processors, sampling and lifecycle control.
-5. Implement pinned OTLP protobuf mapping and real Collector interoperability.
+5. Complete outage and endpoint trust testing for OTLP/HTTP.
 6. Add optional ecosystem adapters without creating dependency cycles.
 
 Every milestone has behavioral, privacy, failure and resource-limit exit gates

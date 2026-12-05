@@ -1,0 +1,88 @@
+import nox.os
+from nox.os import OsError
+from api.context import SpanContext, TelemetryContext, empty_context
+from api.metrics import Counter, Histogram, UpDownCounter
+from api.tracing import SpanKind, SpanSnapshot
+from core.attributes import AttributeValue, snapshot_attributes
+from core.clock import SystemClock
+from core.errors import TelemetryError, export_succeeded
+from core.limits import AttributeLimits, default_attribute_limits, default_metric_limits, default_record_limits
+from core.resource import Resource
+from exporters.otlp_http import OtlpHttpMetricExporter, OtlpHttpSpanExporter
+from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader
+from otlp.config import OtlpSignal
+from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
+from tracing.provider import RecordingTracer, new_recording_tracer_provider
+from tracing.span import RecordingSpan
+
+def ended_snapshot(span: RecordingSpan) -> SpanSnapshot:
+    snapshot: SpanSnapshot | None = span.take_snapshot()
+    if snapshot is None:
+        raise TelemetryError("expected an ended example span")
+    return snapshot
+
+def run_example() -> None:
+    endpoint: str = ""
+    try:
+        endpoint = nox.os.getenv("PULSE_OTLP_ENDPOINT")
+    except OsError:
+        pass
+    if endpoint == "":
+        print("Set PULSE_OTLP_ENDPOINT to run the Collector example.")
+        return
+
+    allow_http: bool = endpoint.startswith("http://127.0.0.1:")
+    clock: SystemClock = SystemClock()
+    attributes: AttributeLimits = default_attribute_limits()
+    resource: Resource = Resource(snapshot_attributes({"service.name": AttributeValue.Text("pulse-collector-example")}, attributes, True))
+    transport: NoxOtlpHttpTransport = NoxOtlpHttpTransport()
+    trace_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, endpoint, None, transport, 65536, 5000, allow_http)
+    metric_client: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Metrics, endpoint, None, transport, 65536, 5000, allow_http)
+    trace_exporter: OtlpHttpSpanExporter = OtlpHttpSpanExporter(trace_client, clock, 2)
+    metric_exporter: OtlpHttpMetricExporter = OtlpHttpMetricExporter(metric_client, clock, resource, 8)
+    tracer: RecordingTracer = new_recording_tracer_provider(attributes, default_record_limits(), resource).get_recording_tracer("pulse.collector.example", "0.2.0", None)
+    provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(attributes, default_metric_limits(), default_record_limits())
+    reader: CumulativeMetricReader = CumulativeMetricReader(clock)
+    meter: RecordingMeter = provider.get_recording_meter("pulse.collector.example", "0.2.0", None)
+    operations: Counter = meter.create_counter("pulse.example.operations", "1", "Completed example operations")
+    active: UpDownCounter = meter.create_up_down_counter("pulse.example.active", "1", "Active example operations")
+    duration: Histogram = meter.create_histogram("pulse.example.duration", "ms", "Example operation duration")
+    labels: dict[str, AttributeValue] = {"operation": AttributeValue.Text("collector-demo")}
+
+    started: int = clock.monotonic_time_ns()
+    root: RecordingSpan = tracer.start_recording_span("pulse.example.operation", empty_context(), SpanKind.Server)
+    child_snapshot: SpanSnapshot | None = None
+    try:
+        root_context: SpanContext | None = root.span_context()
+        if root_context is None:
+            raise TelemetryError("expected a recording root span")
+        child: RecordingSpan = tracer.start_recording_span("pulse.example.measure", TelemetryContext(root_context), SpanKind.Internal)
+        try:
+            active.add(1, labels)
+            try:
+                operations.add(1, labels)
+                child.set_attribute("operation", AttributeValue.Text("collector-demo"))
+                child.add_event("operation.completed")
+            finally:
+                active.add(-1, labels)
+        finally:
+            child.end()
+        child_snapshot = ended_snapshot(child)
+    finally:
+        root.end()
+    duration.record(float(max(0, clock.monotonic_time_ns() - started)) / 1000000.0, labels)
+
+    try:
+        if child_snapshot is None:
+            raise TelemetryError("expected a child span snapshot")
+        if not export_succeeded(trace_exporter.export_batch_with_timeout([ended_snapshot(root), child_snapshot], 5000)):
+            raise TelemetryError("Collector trace export failed")
+        if not export_succeeded(reader.collect_and_export(provider, metric_exporter)):
+            raise TelemetryError("Collector metrics export failed")
+    finally:
+        trace_exporter.shutdown()
+        metric_exporter.shutdown()
+    print("Collector accepted trace and metrics requests.")
+
+run_example()

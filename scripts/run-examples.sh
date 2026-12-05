@@ -11,6 +11,7 @@ noxc_bin="${NOXC:-noxc}"
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 cd "$project_root"
+export PULSE_OTLP_ENDPOINT=""
 while IFS= read -r example_file; do
   "$noxc_bin" check "$example_file"
   output="$("$noxc_bin" run --backend "$backend" "$example_file")"
@@ -29,6 +30,9 @@ while IFS= read -r example_file; do
       ;;
     http_instrumentation.nox)
       grep -Fxq "forwarded trace 4bf92f3577b34da6a3ce929d0e0e4736" <<<"$output"
+      ;;
+    otlp_collector.nox)
+      grep -Fxq "Set PULSE_OTLP_ENDPOINT to run the Collector example." <<<"$output"
       ;;
     *)
       echo "No output check for example: $example_file" >&2

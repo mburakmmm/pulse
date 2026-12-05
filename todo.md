@@ -452,17 +452,17 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] Exporter HTTP çağrısı doğrudan NOX taşımasına gidiyor ve framework instrumentation hook’u çağırmıyor.
 - [ ] Compression yalnız gerçek round-trip desteği varsa.
 - [~] Endpoint şeması, authority, port ve URL bileşenleri doğrulanıyor. Güven sınırı ve DNS politikası exporter entegrasyonunda açık.
-- [ ] Pinned OpenTelemetry Collector ile real traces integration.
-- [ ] Pinned Collector ile real metrics integration.
+- [x] Sabit OpenTelemetry Collector 0.166.0, QBE ve LLVM trace gönderilerini aldı.
+- [x] Sabit Collector 0.166.0, QBE ve LLVM kümülatif metrik gönderilerini aldı.
 - [ ] Controllable server ile rejection/retry/timeout/partial tests.
 - [ ] Captured payload'da secret/body olmadığını doğrula.
-- [ ] `examples/otlp_collector.nox` derlenen örneği.
+- [x] `examples/otlp_collector.nox` iki backend’de derlendi ve gerçek Collector’a gönderim yaptı.
 
 Çıkış kapısı:
 
-- [ ] Gerçek Collector iki sinyali kabul ediyor ve alanlar doğru.
+- [x] Collector’ın dosya çıktısında iki sinyalin alanları doğrulandı.
 - [ ] 60 saniyelik outage senaryosu bounded ve deadlock-free.
-- [ ] Partial rejection tam başarı sayılmıyor.
+- [x] Gerçek HTTP akışındaki partial rejection, ret sayısıyla dönüyor ve tam başarı sayılmıyor.
 
 ### `v0.9.0` — Faz 9: gelişmiş metrics
 
@@ -662,7 +662,7 @@ Bu liste her PR/commit için uygulanır:
 | F | 0/100/parent sampling | `v0.6.0` | `[ ]` |
 | G | 60 sn exporter outage bounded | `v0.8.0` | `[ ]` |
 | H | Truthful flush ve safe shutdown | `v0.6.0` | `[ ]` |
-| I | Independent OTLP decode + Collector | `v0.8.0` | `[ ]` |
+| I | Independent OTLP decode + Collector | `v0.8.0` | `[x]` LLVM ve QBE Collector 0.166.0 karşılaştırması |
 | J | QBE/LLVM deterministic parity | `v0.13.0` | `[ ]` |
 | K | Default privacy yasaklı değerler yok | Her sürüm | `[x] v0.1.0; her sürüm yeniden koşar` |
 | L | Disabled mode side-effect free | `v0.1.0` | `[x]` |
@@ -692,7 +692,7 @@ Bu liste her PR/commit için uygulanır:
 | Optional float class state codegen olmuyordu (`NOX-CODEGEN-001`) | Histogram empty min/max temsili build'i durdurur | Pozitif QBE ve LLVM build regresyonu | 2.2.38'de kapalı |
 | Redirected `nox.terminal.write_raw` Windows'ta hata veriyor (`NOX-IO-001`) | Golden/CLI helper redirected stdout altında düşer | Minimal platform/backend probe + portable `print` helper; CI run #12 Windows LLVM/QBE containment geçti | Açık / contained |
 | Typed enum/match regress edebilir | `AttributeValue` exhaustiveness bozulur | ADR-0006 + iki-backend smoke | Kapatıldı / regresyon kapısı aktif |
-| `str` protobuf binary fidelity bozulabilir | OTLP bozulur | NUL/high-byte, byte bridge, protobuf ve HTTP round-trip kapıları | Azaltıldı / Collector açık |
+| `str` protobuf binary fidelity bozulabilir | OTLP bozulur | NUL/high-byte, byte bridge, protobuf ve Collector round-trip kapıları | Azaltıldı |
 | Task-local miras yok ve backend transferleri farklı | Context leakage | Explicit immutable context temel API | Tasarım limiti |
 | QBE background worker desteklemez | Batch semantiği farklı | ADR-0002 cooperative/sync fallback; processor testleri Faz 6'da | Karar verildi / uygulama açık |
 | NaN karşılaştırma regresyonu | Geçersiz metric/span değeri kaçabilir | QBE/LLVM parity gate + Faz 1 finite validator | Kapatıldı / regresyon kapısı aktif |

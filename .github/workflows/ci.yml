@@ -192,7 +192,7 @@ jobs:
             echo
             echo "- Runtime and HTTP behavior: executed on QBE + LLVM"
             echo "- Class and TaskLocal transfer regressions: executed per backend"
-            echo "- OTLP Collector: SKIPPED; OTLP exporters are not implemented"
+            echo "- OTLP Collector: verified separately by the Linux x64 conformance job"
             echo "- Prometheus parser: executed by the dedicated Linux x64 conformance job"
           } >>"$GITHUB_STEP_SUMMARY"
 
@@ -257,14 +257,14 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
 
   otlp_fixtures:
-    name: OTLP schema and fixtures / Linux x64
-    timeout-minutes: 10
+    name: OTLP fixtures and Collector / Linux x64
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Verify OTLP fixtures and Pulse output with checksum-verified protoc and NOX
+      - name: Verify OTLP fixtures and live Collector interoperability
         shell: bash
         run: |
           set -euo pipefail
@@ -290,6 +290,16 @@ jobs:
           test "$(noxc --version 2>&1)" = "noxc ${NOX_VERSION#v}"
           noxc version --build-info | grep -Fx "commit: ${NOX_COMMIT}"
           PROTOC="$stage/bin/protoc" bash scripts/run-otlp-conformance.sh
+
+          collector_version="0.166.0"
+          collector_archive="otelcol_${collector_version}_linux_amd64.tar.gz"
+          collector_sha256="b2feb1185c156dc9def40d800afe58977bc2c85b2560274147a4f631f3e0deda"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            --output "$stage/$collector_archive" \
+            "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v$collector_version/$collector_archive"
+          printf '%s  %s\n' "$collector_sha256" "$stage/$collector_archive" | shasum -a 256 -c -
+          tar -xzf "$stage/$collector_archive" -C "$stage" otelcol
+          OTELCOL="$stage/otelcol" python3 scripts/run-otlp-collector.py
 
   ci-success:
     name: CI success

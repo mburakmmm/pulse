@@ -59,6 +59,8 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 - Honor OTLP/HTTP `Retry-After` in the bounded span batch retry
   scheduler. `ExportResult` adds a `RetryAfter(delay_ms)` variant.
   Exhaustive callers need a branch for it.
+- Add the Collector example and verify its trace and metric records
+  with the pinned OpenTelemetry Collector 0.166.0 distribution.
 
 - Add an explicit HTTP instrumentation example and test concurrent context
   isolation, two-process propagation and Baggage privacy on QBE and LLVM.

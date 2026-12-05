@@ -11,7 +11,7 @@ exporter. A compiling serializer is not automatically OTLP or Prometheus support
 | Console | Traces | Experimental diagnostic summaries | JSON line byte limit, explicit field allowlist, same-instance reentrancy guard |
 | Prometheus text renderer | Metrics | Experimental Phase 3 slice, QBE + LLVM tested | Pure cumulative snapshot render; pinned unit suffix translation without value scaling; explicit bounded Resource allowlist/`target_info`; output-byte bound; no listener |
 | Prometheus HTTP scrape | Metrics | Experimental pure handler adapter | Real QBE/LLVM loopback response and promtool pass. Applications own bind and lifecycle. |
-| OTLP/HTTP | Metrics + traces | Experimental synchronous exporters | Bounded requests and response streams, loopback-tested protobuf POST, Collector verification pending |
+| OTLP/HTTP | Metrics + traces | Experimental synchronous exporters | Bounded requests and response streams, loopback protobuf POST verified with Collector 0.166.0 |
 | OTLP/gRPC | Metrics + traces | Optional | Unsupported until real Collector conformance |
 | File | Metrics + traces | Optional | Not implemented |
 
@@ -56,7 +56,7 @@ batch processor waits for the greater of the receiver delay and local
 backoff, within the retry, flush and shutdown budgets. Oversized or
 visibly repeated hints suppress retries within those budgets. Malformed
 values use local backoff. Partial success reports the rejected count
-and omits server text. Live Collector conformance remains open.
+and omits server text.
 
 `OtlpHttpClient` accepts explicit custom headers for HTTPS endpoints.
 It snapshots up to 16 fields and 8 KiB of combined name/value bytes.
@@ -76,6 +76,20 @@ caller or span processor. Direct exporters return a typed
 `ExportResult.RetryAfter(delay_ms)` for a receiver hint. Callers can
 read the delay with `core.errors.export_retry_after_ms` and apply
 their own wait and attempt limits.
+
+The [Collector example](../examples/otlp_collector.nox) exports one
+operation with a parent and child span, a counter, an active-operation
+sum and a latency histogram. Set `PULSE_OTLP_ENDPOINT` to the Collector's
+base HTTP endpoint. The example opts into plain HTTP for the IPv4 loopback
+address and uses HTTPS for other destinations.
+
+Use the pinned, checksum-verified `otelcol` 0.166.0 binary to run the
+isolated loopback test. The harness starts a temporary Collector for each
+NOX backend, shuts it down and validates the Collector's file outputs.
+
+```sh
+OTELCOL=/path/to/otelcol python3 scripts/run-otlp-collector.py
+```
 
 ## Trace exporter contract
 

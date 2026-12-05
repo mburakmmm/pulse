@@ -169,7 +169,7 @@ and top-level HTTP lifecycle reproducers. Protocol pins remain unchanged.
 passed all nine jobs on commit `443b49f4dd120d79da2e59db482aabffddafe6a3`.
 The shared-provider and scrape gates passed on QBE and LLVM on macOS ARM64,
 Linux x64, Linux ARM64 and Windows x64. Independent Prometheus conformance
-passed on Linux x64. OTLP Collector coverage remains deferred.
+passed on Linux x64. OTLP Collector coverage was deferred in that run.
 
 ## Recording tracing evidence — 2026-11-23
 
@@ -611,10 +611,23 @@ passed all ten jobs for `4412d3089914b49fa345bffdbf5a9b88b565f92e`.
 The QBE and LLVM core suites passed on all four platforms. The live
 Retry-After audit passed on macOS ARM64, Linux ARM64 and Linux x64.
 
+## OpenTelemetry Collector loopback evidence
+
+On macOS ARM64, checksum-verified Collector 0.166.0 accepted trace and
+metrics requests sent by the Pulse example built with NOX 2.2.126 on
+LLVM and QBE. The check reads the Collector file export and compares
+resource and scope metadata, parent/child trace and span IDs, span events,
+cumulative counter semantics, point attributes and histogram buckets.
+The Collector listens on IPv4 loopback and shuts down after each backend.
+The macOS archive SHA-256 is
+`9109647af93b40ed737d21c7f7e00d82abbf1726d73a53f1ce65411006648c79`.
+The Linux x64 archive SHA-256 is
+`b2feb1185c156dc9def40d800afe58977bc2c85b2560274147a4f631f3e0deda`.
+[Official Collector release](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.166.0)
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
-- Real OpenTelemetry Collector integration.
 - Optional gRPC and UDP integration only if Pulse elects to support those exporters.
 
 See [`nox-limitations.md`](nox-limitations.md) for closed historical defects and
