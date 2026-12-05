@@ -5,8 +5,9 @@
 >
 > Başlangıç tarihi: 2026-11-07  
 > Genel durum: Deneysel geliştirme  
-> Son doğrulanan geliştirme fazı: Faz 7 — `v0.7.0` hedefi, 2026-12-03
-> Sıradaki geliştirme fazı: Faz 8 — `v0.8.0`, OTLP/HTTP
+> Son doğrulanan geliştirme fazı: Faz 8 — `v0.8.0` hedefi, 2026-12-05
+>
+> Sıradaki geliştirme fazı: Faz 9 — `v0.9.0`, gelişmiş metrics
 
 ## 1. Takip kuralları
 
@@ -450,7 +451,7 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] `Retry-After` saniye ve HTTP tarih biçimlerini işliyor. Süre bütçeye sığmıyorsa retry başlamıyor. [CI #50](https://github.com/mburakmmm/pulse/actions/runs/47366395581)
 - [x] Protobuf partial success reddedilen kayıt sayısına çevriliyor ve yeniden denenebilir sayılmıyor.
 - [x] Exporter HTTP çağrısı doğrudan NOX taşımasına gidiyor ve framework instrumentation hook’u çağırmıyor.
-- [x] İsteğe bağlı gzip, iki sinyal ve iki backend için bağımsız gzip açma testi ve gerçek Collector 0.166.0 ile doğrulandı.
+- [x] İsteğe bağlı gzip, iki sinyal ve iki backend için bağımsız gzip açma testi ve gerçek Collector 0.166.0 ile doğrulandı. [CI #56 Collector işi](https://github.com/mburakmmm/pulse/actions/runs/47524908992/job/145689179396)
 - [x] Endpoint güven sınırı ve DNS politikası belgelendi. Haricen seçilen hedefler için tam IP-literal URL izin listesi ve istemci hedef bağı uygulanıyor. [CI #55](https://github.com/mburakmmm/pulse/actions/runs/47523709253)
 - [x] Sabit OpenTelemetry Collector 0.166.0, QBE ve LLVM trace gönderilerini aldı.
 - [x] Sabit Collector 0.166.0, QBE ve LLVM kümülatif metrik gönderilerini aldı.
@@ -826,3 +827,10 @@ Commit/tag:
 - [CI #46](https://github.com/mburakmmm/pulse/actions/runs/47165374652) için doğrulanan commit `a134815966b4c71fd9b41ccf8ada8ce5c479ee21`. Dört platformun çekirdek paketleri dahil 10 iş geçti.
 - `scripts/run-otlp-conformance.sh` sabit NOX 2.2.126 ile QBE ve LLVM çıktısını bağımsız `protoc 36.2` fixture’larıyla karşılaştırdı. Yanlış encoder yapılandırması, hassas özniteliklerin filtrelenmesi ve tam yük sınırı regresyonları doğrulandı.
 - Histogram kovaları geçerli unpacked protobuf alanları kullanıyor. HTTP aktarımı ve gerçek Collector doğrulaması Faz 8’de. Bu kayıt geliştirme kapısını belgeliyor. Paket manifesti `0.2.0`.
+
+### `v0.8.0` / Faz 8
+
+- Geliştirme kapısı 2026-12-05’te geçti. [CI #56](https://github.com/mburakmmm/pulse/actions/runs/47524908992), `f31184bc5343d4b66709d955605bf9b2d070663c` için 10 işi tamamladı. LLVM ve QBE çekirdek testleri macOS ARM64, Linux x64, Linux ARM64 ve Windows x64 üzerinde geçti.
+- [Collector işi](https://github.com/mburakmmm/pulse/actions/runs/47524908992/job/145689179396), NOX 2.2.126 ile iki backend’in trace ve kümülatif metrik kayıtlarını identity ve gzip modlarında doğruladı. İki backend de 60 saniyelik kesintide retry sınırını, toparlanmayı ve gizlilik filtresini geçti.
+- NOX enum varsayılan parametre kısıtı, iki sürümün derleyici çıktısıyla [limitasyon kaydında](docs/nox-limitations.md) belgelendi. Gzip, sıkıştırma öncesi 4 MiB üst sınır ve aktarım öncesi yapılandırılan gövde sınırını uyguluyor.
+- Bu kayıt geliştirme kapısını belgeliyor. Paket manifesti `0.2.0`.

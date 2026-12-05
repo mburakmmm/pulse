@@ -20,9 +20,9 @@ backends.
 
 ## Project status
 
-Development is in Phase 8 for OTLP/HTTP. Trace and metrics exporters have
-passed the real Collector interoperability test. See the roadmap for
-the remaining Phase 8 gates.
+Phase 8 OTLP/HTTP verification is complete. Trace and metrics exporters
+passed Collector interoperability with both identity and gzip requests.
+Phase 9 covers metric views, independent readers and delta temporality.
 
 | Capability | Current state |
 |---|---|
@@ -35,7 +35,7 @@ the remaining Phase 8 gates.
 | Prometheus exposition | Experimental text 0.0.4 renderer with pinned unit suffixes + pure scrape handler; real QBE/LLVM HTTP integration and promtool 3.16.0 pass, listener remains application-owned |
 | Tracing | Experimental parent context, span kinds, status, events, links, bounded local snapshots and optional head sampling |
 | W3C propagation | Experimental `traceparent`, bounded `tracestate`, and opt-in Baggage forwarding by destination allowlist. |
-| OTLP/HTTP traces and metrics | Experimental protobuf exporters verified against OpenTelemetry Collector 0.166.0 on QBE and LLVM |
+| OTLP/HTTP traces and metrics | Experimental protobuf exporters with opt-in gzip, verified against OpenTelemetry Collector 0.166.0 on QBE and LLVM |
 | Concurrent recording provider | Experimental bounded gate, consistent snapshots and explicit post-join close |
 
 The evidence-gated roadmap is maintained in [`todo.md`](todo.md). Compiler and

@@ -674,6 +674,12 @@ the expected traces and metrics for both identity and gzip on LLVM and QBE.
 Gzip uses the public whole-buffer API. Pulse limits its protobuf input to
 4 MiB and checks the configured byte budget before and after compression.
 
+[CI #56](https://github.com/mburakmmm/pulse/actions/runs/47524908992)
+passed all ten jobs for `f31184bc5343d4b66709d955605bf9b2d070663c`.
+The core suite ran on four platforms. The Linux x64 Collector job also
+verified both signals with identity and gzip, and 60 seconds of exporter
+outage and recovery on each backend.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
