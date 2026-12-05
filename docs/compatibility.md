@@ -680,6 +680,22 @@ The core suite ran on four platforms. The Linux x64 Collector job also
 verified both signals with identity and gzip, and 60 seconds of exporter
 outage and recovery on each backend.
 
+## Metric views
+
+On macOS ARM64 with NOX 2.2.126, the view tests passed on LLVM and QBE.
+They cover provider configuration snapshots, selector conflicts, attribute
+filtering before cardinality routing, drop aggregation and Prometheus output.
+Three writers and a concurrent scraper verify that a custom histogram keeps
+its bucket boundaries and exact totals while labels are filtered.
+An independent protoc 36.2 decode of the view test collection verified
+custom bounds, filtered totals and omitted private data. The two backends
+produced identical protobuf bytes.
+
+[CI #57](https://github.com/mburakmmm/pulse/actions/runs/47549590915)
+passed all ten jobs for `a2a630617f8fdd3eab2be074238374c4c16b95c2`.
+The view and concurrency tests ran on LLVM and QBE in the macOS ARM64,
+Linux x64, Linux ARM64 and Windows x64 core suites.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
