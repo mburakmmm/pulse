@@ -451,7 +451,7 @@ Bağımlılık: `v0.6.0`, `v0.7.0`.
 - [x] Protobuf partial success reddedilen kayıt sayısına çevriliyor ve yeniden denenebilir sayılmıyor.
 - [x] Exporter HTTP çağrısı doğrudan NOX taşımasına gidiyor ve framework instrumentation hook’u çağırmıyor.
 - [ ] Compression yalnız gerçek round-trip desteği varsa.
-- [x] Endpoint güven sınırı ve DNS politikası belgelendi. Haricen seçilen hedefler için tam IP-literal URL izin listesi ve istemci hedef bağı uygulanıyor.
+- [x] Endpoint güven sınırı ve DNS politikası belgelendi. Haricen seçilen hedefler için tam IP-literal URL izin listesi ve istemci hedef bağı uygulanıyor. [CI #55](https://github.com/mburakmmm/pulse/actions/runs/47523709253)
 - [x] Sabit OpenTelemetry Collector 0.166.0, QBE ve LLVM trace gönderilerini aldı.
 - [x] Sabit Collector 0.166.0, QBE ve LLVM kümülatif metrik gönderilerini aldı.
 - [x] Loopback HTTP rejection, retry, timeout ve partial success testleri ile gerçek Collector toparlanması doğrulandı.

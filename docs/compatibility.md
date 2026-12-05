@@ -660,6 +660,11 @@ and prevention of credential forwarding after endpoint mutation.
 The real loopback transport probe uses the strict allowlist for
 the trace endpoint.
 
+[CI #55](https://github.com/mburakmmm/pulse/actions/runs/47523709253)
+passed all ten jobs for `38d9bedf937c1603cd140bb9f048c304318e7940`.
+The QBE and LLVM core suites passed on four platforms. The strict
+loopback and live Collector gates also passed.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
