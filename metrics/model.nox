@@ -53,17 +53,26 @@ class MetricSnapshot:
         self.time_ns = time_ns
         self.data = data
 
+enum MetricTemporality:
+    Cumulative
+    Delta
+
 class MetricCollection:
     start_time_ns: int
     time_ns: int
     metrics: list[MetricSnapshot]
+    temporality: MetricTemporality
 
-    def __init__(self, start_time_ns: int, time_ns: int, metrics: list[MetricSnapshot]) -> None:
+    def __init__(self, start_time_ns: int, time_ns: int, metrics: list[MetricSnapshot], temporality: MetricTemporality | None = None) -> None:
         if start_time_ns < 0 or time_ns < start_time_ns:
             raise TelemetryError("collection timestamps must be nonnegative and ordered")
         self.start_time_ns = start_time_ns
         self.time_ns = time_ns
         self.metrics = metrics
+        if temporality is None:
+            self.temporality = MetricTemporality.Cumulative
+        else:
+            self.temporality = temporality
 
 def snapshot_scope(scope: InstrumentationScope) -> MetricScopeSnapshot:
     return MetricScopeSnapshot(scope.name, scope.version, scope.schema_url, copy_attribute_set(scope.attributes))
@@ -90,7 +99,7 @@ def copy_histogram_snapshot(snapshot: HistogramSnapshot) -> HistogramSnapshot:
     bucket_counts: list[int] = []
     for bucket_count in snapshot.bucket_counts:
         bucket_counts.append(bucket_count)
-    return HistogramSnapshot(boundaries, bucket_counts, snapshot.count, snapshot.sum, snapshot.has_min_max, snapshot.minimum, snapshot.maximum)
+    return HistogramSnapshot(boundaries, bucket_counts, snapshot.count, snapshot.sum, snapshot.has_min_max, snapshot.minimum, snapshot.maximum, snapshot.has_sum)
 
 def copy_histogram_storage_snapshot(snapshot: HistogramStorageSnapshot) -> HistogramStorageSnapshot:
     points: list[HistogramPointSnapshot] = []
@@ -116,4 +125,4 @@ def copy_metric_collection(collection: MetricCollection) -> MetricCollection:
     metrics: list[MetricSnapshot] = []
     for metric in collection.metrics:
         metrics.append(copy_metric_snapshot(metric))
-    return MetricCollection(collection.start_time_ns, collection.time_ns, metrics)
+    return MetricCollection(collection.start_time_ns, collection.time_ns, metrics, collection.temporality)

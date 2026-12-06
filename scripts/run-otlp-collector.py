@@ -72,29 +72,37 @@ def verify_spans(path: Path) -> None:
     require([event["name"] for event in child["events"]] == ["operation.completed"], "span event differs")
 
 
-def verify_metrics(path: Path) -> None:
+def verify_metrics(path: Path, temporality: str) -> None:
     metrics = collector_items(path, "resourceMetrics", "scopeMetrics", "metrics")
     by_name = {metric["name"]: metric for metric in metrics}
+    expected_temporality = 1 if temporality == "delta" else 2
     require(len(metrics) == 3, "Collector must receive exactly three metrics")
     for name, monotonic, total in [("operations", True, 1), ("active", False, 0)]:
         metric = by_name[f"pulse.example.{name}"]
         require(metric["unit"] == "1", "metric count unit differs")
         aggregate = metric["sum"]
-        require(aggregate["aggregationTemporality"] == 2, "sum temporality is not cumulative")
+        require(aggregate["aggregationTemporality"] == expected_temporality, "sum temporality differs")
         require(aggregate.get("isMonotonic", False) is monotonic, "metric monotonicity differs")
         point = verify_point(aggregate)
         require(int(point["asInt"]) == total, "Collector integer sum differs")
+        if temporality == "delta":
+            require(int(point["startTimeUnixNano"]) < int(point["timeUnixNano"]), "delta interval is empty")
     duration = by_name["pulse.example.duration"]
     require(duration["unit"] == "ms", "duration unit differs")
     histogram = duration["histogram"]
-    require(histogram["aggregationTemporality"] == 2, "histogram temporality is not cumulative")
+    require(histogram["aggregationTemporality"] == expected_temporality, "histogram temporality differs")
     point = verify_point(histogram)
     buckets = [int(count) for count in point["bucketCounts"]]
     bounds = point["explicitBounds"]
     require(int(point["count"]) == sum(buckets) == 1, "histogram count differs")
     require(len(buckets) == len(bounds) + 1, "histogram bucket shape differs")
     measured = point["sum"]
-    require(math.isfinite(measured) and measured >= 0 and point["min"] == point["max"] == measured, "sampled duration differs")
+    require(math.isfinite(measured) and measured >= 0, "sampled duration differs")
+    if temporality == "delta":
+        require("min" not in point and "max" not in point, "delta contains cumulative extrema")
+        require(int(point["startTimeUnixNano"]) < int(point["timeUnixNano"]), "delta interval is empty")
+    else:
+        require(point["min"] == point["max"] == measured, "cumulative duration differs")
     bucket = next((i for i, bound in enumerate(bounds) if measured <= bound), len(bounds))
     require(buckets[bucket] == 1, "histogram sample is in the wrong bucket")
 
@@ -163,20 +171,21 @@ def run_backend(collector: str, compiler: str, backend: str, stage: Path) -> Non
     stage.mkdir()
     binary = stage / "pulse-otlp-example"
     build_probe(compiler, backend, "examples/otlp_collector.nox", binary)
-    for compression in ("identity", "gzip"):
-        capture = stage / compression
+    for compression, temporality in (("identity", "cumulative"), ("gzip", "cumulative"), ("gzip", "delta")):
+        capture = stage / f"{compression}-{temporality}"
         capture.mkdir()
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             env = collector_env(capture, reservation.getsockname()[1])
         env["PULSE_OTLP_COMPRESSION"] = compression
+        env["PULSE_OTLP_METRIC_TEMPORALITY"] = temporality
         with running_collector(collector, env, capture / "collector.log"):
             subprocess.run([str(binary)], env=env, check=True, timeout=20)
         verify_spans(capture / "traces.jsonl")
-        verify_metrics(capture / "metrics.jsonl")
+        verify_metrics(capture / "metrics.jsonl", temporality)
         print(
             f"pulse Collector conformance: collector={VERSION} backend={backend} "
-            f"traces=pass metrics=pass compression={compression}",
+            f"traces=pass metrics=pass compression={compression} temporality={temporality}",
             flush=True,
         )
 

@@ -1,0 +1,192 @@
+import nox.strings
+import nox.test
+from api.metrics import Counter, Histogram, UpDownCounter
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import ErrorKind, ExportResult, TelemetryError, export_succeeded
+from core.limits import MetricLimits, default_attribute_limits, default_metric_limits, default_record_limits
+from exporters.interface import MetricExporter
+from exporters.prometheus import render_metrics
+from metrics.aggregator import MAX_INT
+from metrics.histogram import HistogramSnapshot
+from metrics.model import MetricCollection, MetricData, MetricTemporality, copy_metric_collection
+from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader, DeltaMetricReader
+from metrics.views import MetricView
+
+class ProbeExporter(MetricExporter):
+    result: ExportResult
+    received: list[MetricCollection]
+    reenter: DeltaMetricReader | None
+
+    def __init__(self) -> None:
+        self.result = ExportResult.Success
+        self.received = []
+        self.reenter = None
+
+    def export_metrics(self, collection: MetricCollection) -> ExportResult:
+        self.received.append(copy_metric_collection(collection))
+        collection.metrics[0].descriptor.name = "exporter.mutation"
+        nested: DeltaMetricReader | None = self.reenter
+        if nested is not None:
+            match nested.collect_and_export(self):
+                case ExportResult.Failure(ErrorKind.InvalidState, _):
+                    pass
+                case _:
+                    nox.test.assert_true(False, "the reader rejects a reentrant export")
+        return self.result
+
+def verify_window(collection: MetricCollection, start: int, end: int, requests: int, active: int, first_bucket: int, second_bucket: int, sum: float) -> None:
+    nox.test.assert_true(collection.temporality == MetricTemporality.Delta, "snapshot retains explicit delta temporality")
+    nox.test.assert_eq_int(collection.start_time_ns, start, "expected interval start")
+    nox.test.assert_eq_int(collection.time_ns, end, "expected interval end")
+    nox.test.assert_eq_int(len(collection.metrics), 3, "the three recorded instruments are present")
+    for metric in collection.metrics:
+        nox.test.assert_true(metric.descriptor.name != "exporter.mutation", "exporter changes cannot alter a pending interval")
+        nox.test.assert_eq_int(metric.start_time_ns, start, "point inherits the collection interval start")
+        nox.test.assert_eq_int(metric.time_ns, end, "point inherits the collection interval end")
+        match metric.data:
+            case MetricData.Counter(counter):
+                nox.test.assert_eq_int(counter.points[0].total, requests, "counter delta is exact")
+            case MetricData.UpDownCounter(updown):
+                nox.test.assert_eq_int(updown.points[0].total, active, "up/down delta remains signed")
+            case MetricData.Histogram(histogram):
+                point: HistogramSnapshot = histogram.points[0].data
+                nox.test.assert_eq_int(point.count, first_bucket + second_bucket, "histogram delta count is exact")
+                nox.test.assert_eq_int(point.bucket_counts[0], first_bucket, "first bucket delta is exact")
+                nox.test.assert_eq_int(point.bucket_counts[1], second_bucket, "second bucket delta is exact")
+                nox.test.assert_true(point.has_sum and not point.has_min_max, "delta retains nonnegative sum and omits extrema")
+                nox.test.assert_eq_float(point.sum, sum, "histogram delta retains the interval sum")
+
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), views=[MetricView("latency", histogram_boundaries=[5.0])], start_time_ns=100)
+meter: RecordingMeter = provider.get_recording_meter("delta", None, None)
+counter: Counter = meter.create_counter("requests", "1", "requests")
+active: UpDownCounter = meter.create_up_down_counter("active", "1", "active")
+latency: Histogram = meter.create_histogram("latency", "ms", "latency")
+clock: TestClock = TestClock(100, 0)
+first: DeltaMetricReader = DeltaMetricReader(clock, provider)
+second_clock: TestClock = TestClock(120, 0)
+second: DeltaMetricReader = DeltaMetricReader(second_clock, provider)
+first_exporter: ProbeExporter = ProbeExporter()
+first_exporter.reenter = first
+second_exporter: ProbeExporter = ProbeExporter()
+cumulative: CumulativeMetricReader = CumulativeMetricReader(clock)
+
+counter.add(3, {})
+active.add(2, {})
+latency.record(5.0, {})
+match first.collect_and_export(first_exporter):
+    case ExportResult.Failure(ErrorKind.InvalidState, _):
+        pass
+    case _:
+        nox.test.assert_true(False, "a non-empty delta needs an advancing clock")
+nox.test.assert_eq_int(len(first_exporter.received), 0, "no invalid interval reached the exporter")
+
+clock.wall_ns = 110
+first_exporter.result = ExportResult.Failure(ErrorKind.Unavailable, "offline")
+nox.test.assert_true(not export_succeeded(first.collect_and_export(first_exporter)), "an unavailable exporter leaves a pending delta")
+verify_window(first_exporter.received[0], 100, 110, 3, 2, 1, 0, 5.0)
+
+counter.add(4, {})
+active.add(-3, {})
+latency.record(9.0, {})
+nox.test.assert_true(export_succeeded(second.collect_and_export(second_exporter)), "a separate reader exports independently")
+verify_window(second_exporter.received[0], 100, 120, 7, -1, 1, 1, 14.0)
+clock.wall_ns = 130
+first_exporter.result = ExportResult.Success
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "retry succeeds")
+verify_window(first_exporter.received[1], 100, 110, 3, 2, 1, 0, 5.0)
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "subsequent collection sees measurements made during the outage")
+verify_window(first_exporter.received[2], 110, 130, 4, -3, 0, 1, 9.0)
+
+clock.wall_ns = 125
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "unchanged collections are successful no-ops")
+nox.test.assert_eq_int(len(first_exporter.received), 3, "idle intervals do not export unchanged series")
+clock.wall_ns = 140
+counter.add(1, {})
+first_exporter.result = ExportResult.Partial(1, "terminal partial success")
+match first.collect_and_export(first_exporter):
+    case ExportResult.Partial(rejected, _):
+        nox.test.assert_eq_int(rejected, 1, "partial rejection remains observable")
+    case _:
+        nox.test.assert_true(False, "partial success must pass through")
+clock.wall_ns = 150
+first_exporter.result = ExportResult.Success
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "a terminal partial result is not replayed")
+nox.test.assert_eq_int(len(first_exporter.received), 4, "partial success never resends the accepted subset")
+second_clock.wall_ns = 160
+nox.test.assert_true(export_succeeded(second.collect_and_export(second_exporter)), "the second reader retains its own delta")
+match second_exporter.received[1].metrics[0].data:
+    case MetricData.Counter(second_counter):
+        nox.test.assert_eq_int(second_counter.points[0].total, 1, "delta readers do not consume each other's measurements")
+    case _:
+        nox.test.assert_true(False, "only the changed counter should be present")
+
+rendered: str = render_metrics(cumulative.collect(provider), 4096)
+nox.test.assert_true(nox.strings.contains(rendered, "requests_total 8"), "Prometheus still sees the complete cumulative total")
+delta_rejected: bool = False
+try:
+    render_metrics(first_exporter.received[2], 4096)
+except TelemetryError:
+    delta_rejected = True
+nox.test.assert_true(delta_rejected, "a delta interval cannot be exposed as a Prometheus cumulative scrape")
+
+clock.wall_ns = 170
+latency.record(-1.0, {})
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "a signed histogram still exports count and buckets")
+match first_exporter.received[4].metrics[0].data:
+    case MetricData.Histogram(signed_histogram):
+        nox.test.assert_true(not signed_histogram.points[0].data.has_sum, "a signed histogram omits sum")
+        nox.test.assert_eq_int(signed_histogram.points[0].data.count, 1, "signed histogram still records the observation")
+    case _:
+        nox.test.assert_true(False, "the signed histogram should be present")
+
+# Individually representable cumulative values can have an unrepresentable interval.
+clock.wall_ns = 180
+active.add(-MAX_INT + 1, {})
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "the first extreme signed interval is representable")
+active.add(MAX_INT, {})
+active.add(2, {})
+clock.wall_ns = 190
+overflow_rejected: bool = False
+try:
+    first.collect_and_export(first_exporter)
+except TelemetryError:
+    overflow_rejected = True
+nox.test.assert_true(overflow_rejected, "signed subtraction rejects an out-of-range interval without wrapping")
+active.add(-2, {})
+clock.wall_ns = 200
+nox.test.assert_true(export_succeeded(first.collect_and_export(first_exporter)), "an overflow failure did not consume the previous checkpoint")
+match first_exporter.received[6].metrics[0].data:
+    case MetricData.UpDownCounter(last_updown):
+        nox.test.assert_eq_int(last_updown.points[0].total, MAX_INT, "recovered signed interval retains its exact value")
+    case _:
+        nox.test.assert_true(False, "the recovered up/down counter should be present")
+
+labels_provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), MetricLimits(2, 8, 1048576, 1023), default_record_limits(), start_time_ns=100)
+labels_meter: RecordingMeter = labels_provider.get_recording_meter("first", None, None)
+other_meter: RecordingMeter = labels_provider.get_recording_meter("second", None, None)
+labels_counter: Counter = labels_meter.create_counter("requests", "1", "requests")
+other_counter: Counter = other_meter.create_counter("requests", "1", "requests")
+labels_clock: TestClock = TestClock(110, 0)
+labels_reader: DeltaMetricReader = DeltaMetricReader(labels_clock, labels_provider)
+labels_exporter: ProbeExporter = ProbeExporter()
+labels_counter.add(3, {"route": AttributeValue.Text("kept")})
+other_counter.add(7, {"route": AttributeValue.Text("kept")})
+nox.test.assert_true(export_succeeded(labels_reader.collect_and_export(labels_exporter)), "both scopes are checkpointed")
+labels_clock.wall_ns = 130
+labels_counter.add(2, {"route": AttributeValue.Text("kept")})
+labels_counter.add(4, {"route": AttributeValue.Text("overflow")})
+other_counter.add(1, {"route": AttributeValue.Text("kept")})
+nox.test.assert_true(export_succeeded(labels_reader.collect_and_export(labels_exporter)), "new overflow point is included in the next interval")
+for labelled in labels_exporter.received[1].metrics:
+    match labelled.data:
+        case MetricData.Counter(labelled_counter):
+            if labelled.scope.name == "first":
+                nox.test.assert_eq_int(labelled_counter.points[0].total, 2, "the existing label series has its own baseline")
+                nox.test.assert_true(labelled_counter.points[1].overflow, "the new overflow series keeps its marker")
+                nox.test.assert_eq_int(labelled_counter.points[1].total, 4, "the new overflow series has a zero baseline")
+            else:
+                nox.test.assert_eq_int(labelled_counter.points[0].total, 1, "an identical descriptor in a separate scope has a separate baseline")
+        case _:
+            nox.test.assert_true(False, "expected a counter")

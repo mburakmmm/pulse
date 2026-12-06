@@ -6,7 +6,7 @@ from exporters.interface import MetricExporter
 from metrics.counter_storage import CounterStorageSnapshot
 from metrics.histogram_storage import HistogramStorageSnapshot
 from metrics.instruments import InstrumentKind
-from metrics.model import MetricCollection, MetricData, MetricSnapshot
+from metrics.model import MetricCollection, MetricData, MetricSnapshot, MetricTemporality
 from metrics.updown_storage import UpDownStorageSnapshot
 
 def write_attribute_value(writer: JsonWriter, value: AttributeValue) -> None:
@@ -103,7 +103,10 @@ def write_histogram_points(writer: JsonWriter, snapshot: HistogramStorageSnapsho
         writer.write_key("count")
         writer.write_int(point.data.count)
         writer.write_key("sum")
-        writer.write_float(point.data.sum)
+        if point.data.has_sum:
+            writer.write_float(point.data.sum)
+        else:
+            writer.write_null()
         writer.write_key("min")
         if point.data.has_min_max:
             writer.write_float(point.data.minimum)
@@ -170,6 +173,9 @@ def render_metric_collection_json(collection: MetricCollection) -> str:
     writer.begin_object()
     writer.write_key("signal")
     writer.write_string("metrics")
+    if collection.temporality == MetricTemporality.Delta:
+        writer.write_key("temporality")
+        writer.write_string("delta")
     writer.write_key("start_time_unix_nano")
     writer.write_int(collection.start_time_ns)
     writer.write_key("time_unix_nano")

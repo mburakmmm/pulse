@@ -10,8 +10,9 @@ class HistogramSnapshot:
     has_min_max: bool
     minimum: float
     maximum: float
+    has_sum: bool
 
-    def __init__(self, boundaries: list[float], bucket_counts: list[int], count: int, sum: float, has_min_max: bool, minimum: float, maximum: float) -> None:
+    def __init__(self, boundaries: list[float], bucket_counts: list[int], count: int, sum: float, has_min_max: bool, minimum: float, maximum: float, has_sum: bool = True) -> None:
         self.boundaries = boundaries
         self.bucket_counts = bucket_counts
         self.count = count
@@ -19,6 +20,7 @@ class HistogramSnapshot:
         self.has_min_max = has_min_max
         self.minimum = minimum
         self.maximum = maximum
+        self.has_sum = has_sum
 
 def snapshot_histogram_boundaries(boundaries: list[float], max_boundaries: int) -> list[float]:
     if max_boundaries <= 0:

@@ -5,12 +5,12 @@ from api.metrics import Counter, Histogram, UpDownCounter
 from api.tracing import SpanKind, SpanSnapshot
 from core.attributes import AttributeValue, snapshot_attributes
 from core.clock import SystemClock
-from core.errors import TelemetryError, export_succeeded
+from core.errors import ExportResult, TelemetryError, export_succeeded
 from core.limits import AttributeLimits, default_attribute_limits, default_metric_limits, default_record_limits
 from core.resource import Resource
 from exporters.otlp_http import OtlpHttpMetricExporter, OtlpHttpSpanExporter
 from metrics.provider import RecordingMeter, SingleOwnerMeterProvider
-from metrics.reader import CumulativeMetricReader
+from metrics.reader import CumulativeMetricReader, DeltaMetricReader
 from otlp.config import OtlpCompression, OtlpSignal
 from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
 from tracing.provider import RecordingTracer, new_recording_tracer_provider
@@ -26,6 +26,15 @@ def run_example() -> None:
     endpoint: str = ""
     try:
         endpoint = nox.os.getenv("PULSE_OTLP_ENDPOINT")
+    except OsError:
+        pass
+    delta: bool = False
+    try:
+        temporality: str = nox.os.getenv("PULSE_OTLP_METRIC_TEMPORALITY")
+        if temporality == "delta":
+            delta = True
+        elif temporality != "" and temporality != "cumulative":
+            raise TelemetryError("invalid Collector example metric temporality")
     except OsError:
         pass
     if endpoint == "":
@@ -52,7 +61,6 @@ def run_example() -> None:
     metric_exporter: OtlpHttpMetricExporter = OtlpHttpMetricExporter(metric_client, clock, resource, 8)
     tracer: RecordingTracer = new_recording_tracer_provider(attributes, default_record_limits(), resource).get_recording_tracer("pulse.collector.example", "0.2.0", None)
     provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(attributes, default_metric_limits(), default_record_limits())
-    reader: CumulativeMetricReader = CumulativeMetricReader(clock)
     meter: RecordingMeter = provider.get_recording_meter("pulse.collector.example", "0.2.0", None)
     operations: Counter = meter.create_counter("pulse.example.operations", "1", "Completed example operations")
     active: UpDownCounter = meter.create_up_down_counter("pulse.example.active", "1", "Active example operations")
@@ -87,7 +95,12 @@ def run_example() -> None:
             raise TelemetryError("expected a child span snapshot")
         if not export_succeeded(trace_exporter.export_batch_with_timeout([ended_snapshot(root), child_snapshot], 5000)):
             raise TelemetryError("Collector trace export failed")
-        if not export_succeeded(reader.collect_and_export(provider, metric_exporter)):
+        result: ExportResult = ExportResult.Success
+        if delta:
+            result = DeltaMetricReader(clock, provider).collect_and_export(metric_exporter)
+        else:
+            result = CumulativeMetricReader(clock).collect_and_export(provider, metric_exporter)
+        if not export_succeeded(result):
             raise TelemetryError("Collector metrics export failed")
     finally:
         trace_exporter.shutdown()

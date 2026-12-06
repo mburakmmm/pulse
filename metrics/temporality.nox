@@ -1,0 +1,145 @@
+import nox.protobuf
+from nox.protobuf import Writer
+from core.attributes import is_finite
+from core.errors import TelemetryError
+from metrics.aggregator import MAX_INT, MIN_INT
+from metrics.counter_storage import CounterPointSnapshot, CounterStorageSnapshot
+from metrics.histogram import HistogramSnapshot
+from metrics.histogram_storage import HistogramPointSnapshot, HistogramStorageSnapshot
+from metrics.instruments import instrument_kind_code
+from metrics.model import MetricCollection, MetricData, MetricSnapshot, MetricTemporality
+from metrics.provider import scope_key
+from metrics.series import canonical_series_key
+from metrics.updown_storage import UpDownPointSnapshot, UpDownStorageSnapshot
+
+def metric_key(metric: MetricSnapshot) -> str:
+    writer: Writer = nox.protobuf.writer()
+    writer.string(1, scope_key(metric.scope.name, metric.scope.version, metric.scope.schema_url))
+    writer.string(2, metric.descriptor.name.lower())
+    writer.varint(3, instrument_kind_code(metric.descriptor.kind))
+    writer.string(4, metric.descriptor.unit)
+    writer.string(5, metric.descriptor.description)
+    return writer.to_str()
+
+def delta_counter(current: CounterStorageSnapshot, prior: CounterStorageSnapshot) -> CounterStorageSnapshot:
+    previous: dict[str, int] = {}
+    for point in prior.points:
+        previous[canonical_series_key(point.attributes)] = point.total
+    points: list[CounterPointSnapshot] = []
+    for item in current.points:
+        key: str = canonical_series_key(item.attributes)
+        value: int = item.total
+        if key in previous:
+            value -= previous[key]
+            if value == 0:
+                continue
+        if value < 0:
+            raise TelemetryError("cumulative counter decreased within a delta reader")
+        points.append(CounterPointSnapshot(item.attributes, value, item.overflow))
+    return CounterStorageSnapshot(points, current.dropped_attributes - prior.dropped_attributes, current.overflow_measurements - prior.overflow_measurements)
+
+def delta_updown(current: UpDownStorageSnapshot, prior: UpDownStorageSnapshot) -> UpDownStorageSnapshot:
+    previous: dict[str, int] = {}
+    for point in prior.points:
+        previous[canonical_series_key(point.attributes)] = point.total
+    points: list[UpDownPointSnapshot] = []
+    for item in current.points:
+        key: str = canonical_series_key(item.attributes)
+        value: int = item.total
+        if key in previous:
+            old: int = previous[key]
+            if old > 0 and value < MIN_INT + old or old < 0 and value > MAX_INT + old:
+                raise TelemetryError("up/down delta exceeds the signed 64-bit range")
+            value -= old
+            if value == 0:
+                continue
+        points.append(UpDownPointSnapshot(item.attributes, value, item.overflow))
+    return UpDownStorageSnapshot(points, current.dropped_attributes - prior.dropped_attributes, current.overflow_measurements - prior.overflow_measurements)
+
+def histogram_interval(current: HistogramSnapshot, prior: HistogramSnapshot | None) -> HistogramSnapshot:
+    count: int = current.count
+    sum: float = current.sum
+    buckets: list[int] = current.bucket_counts
+    if prior is not None:
+        count -= prior.count
+        if count < 0 or len(current.boundaries) != len(prior.boundaries):
+            raise TelemetryError("cumulative histogram changed within a delta reader")
+        sum -= prior.sum
+        buckets = []
+        index: int = 0
+        while index < len(current.bucket_counts):
+            if index < len(current.boundaries) and current.boundaries[index] != prior.boundaries[index]:
+                raise TelemetryError("cumulative histogram boundaries changed within a delta reader")
+            bucket: int = current.bucket_counts[index] - prior.bucket_counts[index]
+            if bucket < 0:
+                raise TelemetryError("cumulative histogram bucket decreased within a delta reader")
+            buckets.append(bucket)
+            index += 1
+    # These two cumulative snapshots cannot recover interval extrema or
+    # establish a nonnegative interval after any negative observation.
+    has_sum: bool = current.has_min_max and current.minimum >= 0.0 and is_finite(sum)
+    return HistogramSnapshot(current.boundaries, buckets, count, sum if has_sum else 0.0, False, 0.0, 0.0, has_sum)
+
+def delta_histogram(current: HistogramStorageSnapshot, prior: HistogramStorageSnapshot) -> HistogramStorageSnapshot:
+    previous: dict[str, HistogramSnapshot] = {}
+    for point in prior.points:
+        previous[canonical_series_key(point.attributes)] = point.data
+    points: list[HistogramPointSnapshot] = []
+    for item in current.points:
+        key: str = canonical_series_key(item.attributes)
+        old: HistogramSnapshot | None = None
+        if key in previous:
+            old = previous[key]
+        interval: HistogramSnapshot = histogram_interval(item.data, old)
+        if interval.count != 0:
+            points.append(HistogramPointSnapshot(item.attributes, interval, item.overflow))
+    return HistogramStorageSnapshot(points, current.dropped_attributes - prior.dropped_attributes, current.overflow_measurements - prior.overflow_measurements)
+
+def interval_metric(metric: MetricSnapshot, previous: MetricData, start: int, end: int) -> MetricSnapshot | None:
+    match metric.data:
+        case MetricData.Counter(counter):
+            prior_counter: CounterStorageSnapshot = CounterStorageSnapshot([], 0, 0)
+            match previous:
+                case MetricData.Counter(old_counter):
+                    prior_counter = old_counter
+                case _:
+                    pass
+            counter_delta: CounterStorageSnapshot = delta_counter(counter, prior_counter)
+            if len(counter_delta.points) > 0:
+                return MetricSnapshot(metric.scope, metric.descriptor, start, end, MetricData.Counter(counter_delta))
+        case MetricData.UpDownCounter(updown):
+            prior_updown: UpDownStorageSnapshot = UpDownStorageSnapshot([], 0, 0)
+            match previous:
+                case MetricData.UpDownCounter(old_updown):
+                    prior_updown = old_updown
+                case _:
+                    pass
+            updown_delta: UpDownStorageSnapshot = delta_updown(updown, prior_updown)
+            if len(updown_delta.points) > 0:
+                return MetricSnapshot(metric.scope, metric.descriptor, start, end, MetricData.UpDownCounter(updown_delta))
+        case MetricData.Histogram(histogram):
+            prior_histogram: HistogramStorageSnapshot = HistogramStorageSnapshot([], 0, 0)
+            match previous:
+                case MetricData.Histogram(old_histogram):
+                    prior_histogram = old_histogram
+                case _:
+                    pass
+            histogram_delta: HistogramStorageSnapshot = delta_histogram(histogram, prior_histogram)
+            if len(histogram_delta.points) > 0:
+                return MetricSnapshot(metric.scope, metric.descriptor, start, end, MetricData.Histogram(histogram_delta))
+    return None
+
+def delta_collection(current: MetricCollection, prior: MetricCollection) -> MetricCollection:
+    previous: dict[str, MetricData] = {}
+    for metric in prior.metrics:
+        previous[metric_key(metric)] = metric.data
+    metrics: list[MetricSnapshot] = []
+    for sample in current.metrics:
+        key: str = metric_key(sample)
+        baseline: MetricData = MetricData.Counter(CounterStorageSnapshot([], 0, 0))
+        if key in previous:
+            baseline = previous[key]
+        interval: MetricSnapshot | None = interval_metric(sample, baseline, prior.time_ns, current.time_ns)
+        if interval is not None:
+            metrics.append(interval)
+    return MetricCollection(prior.time_ns, current.time_ns, metrics, MetricTemporality.Delta)

@@ -16,7 +16,7 @@ exporter. A compiling serializer is not automatically OTLP or Prometheus support
 | File | Metrics + traces | Optional | Not implemented |
 
 The console formats are Pulse diagnostic records. The Phase 7 trace and
-cumulative metrics encoders produce bounded OTLP protobuf request bodies.
+metrics encoders produce bounded OTLP protobuf request bodies.
 The Phase 8 client can POST these bodies over HTTP. The in-memory
 and console exporters and the Prometheus renderer start no worker, listener or network
 connection. They remain single-owner until the relevant concurrency lifecycle is
@@ -25,7 +25,7 @@ current bounds and explicit limitations are documented in `docs/prometheus.md`.
 The HTTP adapter returns a response but never starts or configures a process-global
 listener. Applications own bind exposure and server lifecycle.
 
-The typed OTLP request encoder accepts traces or cumulative metrics with
+The typed OTLP request encoder accepts traces or cumulative and delta metrics with
 protobuf encoding. Its constructor rejects logs, JSON and invalid byte
 limits. It exposes the validated `application/x-protobuf` media type.
 
@@ -77,7 +77,7 @@ receives credentials for the configured endpoint. Failure results
 contain fixed diagnostics.
 
 `OtlpHttpSpanExporter` supports simple and batch span processors.
-`OtlpHttpMetricExporter` supports cumulative metric readers. Each
+`OtlpHttpMetricExporter` supports cumulative and delta metric readers. Each
 exporter is synchronous and caller-owned. The span exporter bounds
 batch records, the metric exporter bounds data points, and both enforce
 the encoded payload cap and charge encoding time against the attempt

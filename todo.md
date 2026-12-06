@@ -477,9 +477,9 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 - [x] View’lar enstrüman kaydında çözülüyor. İzin listesi kardinalite hesabından önce uygulanıyor. QBE ve LLVM testleri Prometheus çıktısını ve eşzamanlı kayıt altında özel kovaları doğruladı. [CI #57](https://github.com/mburakmmm/pulse/actions/runs/47549590915) · [Protobuf ve uyumluluk kanıtı](docs/compatibility.md#metric-views)
 - [x] SDK tanı sayaçları sağlayıcıya özgü `diagnostics_snapshot()` üzerinden okunuyor. Kullanıcı metrik koleksiyonuna tanı serisi eklenmiyor. QBE ve LLVM’de taşma işareti, gizlilik ve başarısız exporter testi geçti. [CI #58](https://github.com/mburakmmm/pulse/actions/runs/47566126892)
 - [x] Her kümülatif okuyucu son başarılı snapshot zamanını bağımsız tutuyor. Okuyucular aynı sağlayıcı başlangıcını ve ölçüm toplamlarını kullanıyor. [CI #59](https://github.com/mburakmmm/pulse/actions/runs/47567048475)
-- [ ] Reader başına bağımsız delta checkpoints.
-- [ ] Başarısız export sonraki delta semantiğini bozmuyor.
-- [ ] Snapshot güvenceye alınmadan reset yok.
+- [x] Her delta okuyucusu kendi kontrol noktasını tutuyor. Counter, UpDownCounter ve histogram için iki backend doğrulandı.
+- [x] Başarısız dışa aktarımda aynı aralık tekrar sunuluyor. OTLP kısmi başarıda kabul edilen noktalar tekrar gönderilmiyor.
+- [x] Delta okuyucusu yalnızca tamamlanan aralığı kontrol noktası olarak kaydediyor. Sağlayıcının kümülatif değerleri korunuyor.
 - [x] Kümülatif restart semantiği doğrulandı. Yeni sağlayıcı kendi başlangıcı ve yeni sayaç toplamıyla başlıyor.
 - [x] Kümülatif Prometheus ve OTLP okumaları aynı toplamları bağımsız toplama zamanlarıyla görüyor.
 - [ ] ObservableGauge yalnız callback lifecycle iki backend'de güvenliyse.
@@ -489,8 +489,8 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 
 Çıkış kapısı:
 
-- [ ] İki reader birbirinin ölçümünü çalmıyor/resetlemiyor.
-- [ ] Failed delta export sonrası doğru değer tekrar sunuluyor.
+- [x] İki delta okuyucusu ve bir kümülatif okuyucu aynı ölçümleri birbirini etkilemeden okuyor.
+- [x] Başarısız delta dışa aktarımından sonra aynı zaman aralığı ve değerler yeniden sunuluyor.
 - [ ] Opsiyonel observable/exemplar özelliklerinin lifecycle/privacy testleri var veya dürüstçe ertelenmiş.
 
 ### `v0.10.0` — Faz 10: Obsidian correlation bridge

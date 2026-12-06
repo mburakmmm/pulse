@@ -388,6 +388,24 @@ design boundaries.
 - Pulse assigns the configured or default boundaries into a separate
   non-optional local before constructing histogram storage.
 
+### NOX-TYPE-010 — Match alternatives separated by a pipe fail to parse
+
+- Status: `DESIGN-LIMIT`, reproduced with `noxc check` on NOX
+  `2.2.126` and `2.2.194`. Both report `unexpected '|' (expected ':')`.
+
+  ```nox
+  enum Outcome:
+      Success
+      Rejected
+  def terminal(outcome: Outcome) -> bool:
+      match outcome:
+          case Outcome.Success | Outcome.Rejected:
+              return True
+  ```
+
+- Pulse uses distinct arms for success and partial success when committing
+  the checkpoint.
+
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
 - Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
@@ -586,6 +604,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — Endpoint trust policy | `NOX-HTTP-007` on 2.2.126 and 2.2.183 | Stream signature and checker probes, IP-literal allowlist tests and real loopback export |
 | Phase 8 — OTLP gzip requests | `NOX-TYPE-008` on 2.2.126 and 2.2.183 | Checker probe and two-backend gzip round-trip with independent decoding and Collector 0.166.0 |
 | Phase 9 — metric views | `NOX-TYPE-009` on 2.2.126 and 2.2.193 | Checker probe and separate histogram boundary local |
+| Phase 9 — delta readers | `NOX-TYPE-010` on 2.2.126 and 2.2.194 | Parser probe and distinct terminal export result arms |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

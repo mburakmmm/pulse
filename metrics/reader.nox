@@ -1,8 +1,9 @@
 from core.clock import Clock
-from core.errors import ExportResult, TelemetryError
+from core.errors import ErrorKind, ExportResult, TelemetryError
 from exporters.interface import MetricExporter
-from metrics.model import MetricCollection
+from metrics.model import MetricCollection, copy_metric_collection
 from metrics.provider import SingleOwnerMeterProvider
+from metrics.temporality import delta_collection
 
 class CumulativeMetricReader:
     clock: Clock
@@ -29,3 +30,65 @@ class CumulativeMetricReader:
 
         collection: MetricCollection = self.collect(provider)
         return exporter.export_metrics(collection)
+
+class PendingMetricDelta:
+    cumulative: MetricCollection
+    interval: MetricCollection
+
+    def __init__(self, cumulative: MetricCollection, interval: MetricCollection) -> None:
+        self.cumulative = cumulative
+        self.interval = interval
+
+class DeltaMetricReader:
+    _clock: Clock
+    _provider: SingleOwnerMeterProvider
+    _checkpoint: MetricCollection | None
+    _pending: PendingMetricDelta | None
+    _busy: bool
+
+    def __init__(self, clock: Clock, provider: SingleOwnerMeterProvider) -> None:
+        self._clock = clock
+        self._provider = provider
+        self._checkpoint = None
+        self._pending = None
+        self._busy = False
+
+    def _prepare(self) -> PendingMetricDelta:
+        pending: PendingMetricDelta | None = self._pending
+        if pending is not None:
+            return pending
+        checkpoint: MetricCollection | None = self._checkpoint
+        time: int = self._clock.wall_time_ns()
+        if checkpoint is not None:
+            current: MetricCollection = self._provider.cumulative_snapshot(max(time, checkpoint.time_ns))
+            return PendingMetricDelta(current, delta_collection(current, checkpoint))
+        initial: MetricCollection = self._provider.cumulative_snapshot(time)
+        return PendingMetricDelta(initial, delta_collection(initial, MetricCollection(initial.start_time_ns, initial.start_time_ns, [])))
+
+    def collect_and_export(self, exporter: MetricExporter) -> ExportResult:
+        if self._busy:
+            return ExportResult.Failure(ErrorKind.InvalidState, "delta reader is already exporting")
+        self._busy = True
+        try:
+            batch: PendingMetricDelta = self._prepare()
+            if len(batch.interval.metrics) == 0:
+                self._commit(batch.cumulative)
+                return ExportResult.Success
+            if batch.interval.time_ns == batch.interval.start_time_ns:
+                return ExportResult.Failure(ErrorKind.InvalidState, "delta collection clock has not advanced")
+            self._pending = batch
+            result: ExportResult = exporter.export_metrics(copy_metric_collection(batch.interval))
+            match result:
+                case ExportResult.Success:
+                    self._commit(batch.cumulative)
+                case ExportResult.Partial(_, _):
+                    self._commit(batch.cumulative)
+                case _:
+                    pass
+            return result
+        finally:
+            self._busy = False
+
+    def _commit(self, collection: MetricCollection) -> None:
+        self._checkpoint = collection
+        self._pending = None

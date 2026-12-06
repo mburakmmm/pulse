@@ -9,7 +9,7 @@ from metrics.counter_storage import CounterStorageSnapshot
 from metrics.histogram import HistogramSnapshot
 from metrics.histogram_storage import HistogramStorageSnapshot
 from metrics.instruments import InstrumentKind
-from metrics.model import MetricCollection, MetricData, MetricSnapshot
+from metrics.model import MetricCollection, MetricData, MetricSnapshot, MetricTemporality
 from metrics.updown_storage import UpDownStorageSnapshot
 
 MAX_RESOURCE_LABELS: int = 32
@@ -368,6 +368,8 @@ def render_target_info(resource: Resource, resource_attribute_allowlist: list[st
     return "# HELP target_info Target metadata\n# TYPE target_info gauge\ntarget_info" + render_labels(attributes, None, "") + " 1\n"
 
 def render_metrics_with_prefix(collection: MetricCollection, max_output_bytes: int, prefix: str) -> str:
+    if collection.temporality != MetricTemporality.Cumulative:
+        raise TelemetryError("Prometheus requires cumulative metric collections")
     if max_output_bytes <= 0:
         raise TelemetryError("Prometheus max_output_bytes must be positive")
     result: str = prefix

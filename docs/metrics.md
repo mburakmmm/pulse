@@ -98,6 +98,27 @@ exporter copies again on ingress and egress, has a finite collection capacity an
 returns a typed limit failure instead of growing indefinitely. Its flush is
 immediate and shutdown is idempotent.
 
+### Delta collection
+
+Each `DeltaMetricReader` retains one committed snapshot and at most one
+pending interval from its bound provider. Its state is bounded by that
+provider's configured series and aggregation limits. Use one reader per export
+destination and keep the number of readers bounded in the application.
+Publish the same pending interval after a failure. Pulse returns the
+exporter's result on each call and leaves retry scheduling to the caller.
+A transport failure can leave delivery ambiguous, so retries may deliver
+the interval more than once. OTLP partial success is terminal and reports
+rejected points without replaying the accepted points.
+
+Delta counters and histogram buckets use exact integer differences.
+Up/down intervals retain signed values and reject arithmetic overflow.
+Unchanged cumulative points are omitted. Histogram sums are differences
+of binary64 cumulative sums, subject to floating-point rounding. After a
+negative observation in a series, its delta sums are absent. Delta
+histogram extrema are absent because cumulative extrema cannot recover the
+interval range. The first interval starts at the provider epoch. New
+series included later use the reader's interval start.
+
 The console exporter renders deterministic structured JSON with `JsonWriter`,
 preserving signed 64-bit integers and escaping caller text. Sensitive attributes
 cannot reappear because they are removed before aggregation. Output is rejected

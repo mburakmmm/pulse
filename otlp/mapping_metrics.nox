@@ -5,10 +5,11 @@ from metrics.counter_storage import CounterStorageSnapshot
 from metrics.histogram import HistogramSnapshot
 from metrics.histogram_storage import HistogramStorageSnapshot
 from metrics.instruments import InstrumentKind, validate_instrument_name, validate_instrument_unit
-from metrics.model import MetricCollection, MetricData, MetricSnapshot
+from metrics.model import MetricCollection, MetricData, MetricSnapshot, MetricTemporality
 from metrics.updown_storage import UpDownStorageSnapshot
 from otlp.protobuf import OtlpWriter, request_writer, write_attributes, write_resource, write_scope
 
+DELTA_TEMPORALITY: int = 1
 CUMULATIVE_TEMPORALITY: int = 2
 
 def metric_point_count(data: MetricData) -> int:
@@ -33,7 +34,7 @@ def write_integer_point(target: OtlpWriter, metric: MetricSnapshot, value: int, 
     write_attributes(point, 7, None, attributes)
     target.message(1, point)
 
-def write_counter(target: OtlpWriter, metric: MetricSnapshot, data: CounterStorageSnapshot) -> None:
+def write_counter(target: OtlpWriter, metric: MetricSnapshot, data: CounterStorageSnapshot, temporality: int) -> None:
     if metric.descriptor.kind != InstrumentKind.Counter:
         raise TelemetryError("OTLP counter data does not match the descriptor kind")
     sum_message: OtlpWriter = target.child(7)
@@ -41,20 +42,20 @@ def write_counter(target: OtlpWriter, metric: MetricSnapshot, data: CounterStora
         if point.total < 0:
             raise TelemetryError("OTLP monotonic sum must be nonnegative")
         write_integer_point(sum_message, metric, point.total, point.attributes)
-    sum_message.varint(2, CUMULATIVE_TEMPORALITY)
+    sum_message.varint(2, temporality)
     sum_message.boolean(3, True)
     target.message(7, sum_message)
 
-def write_updown(target: OtlpWriter, metric: MetricSnapshot, data: UpDownStorageSnapshot) -> None:
+def write_updown(target: OtlpWriter, metric: MetricSnapshot, data: UpDownStorageSnapshot, temporality: int) -> None:
     if metric.descriptor.kind != InstrumentKind.UpDownCounter:
         raise TelemetryError("OTLP up/down counter data does not match the descriptor kind")
     sum_message: OtlpWriter = target.child(7)
     for point in data.points:
         write_integer_point(sum_message, metric, point.total, point.attributes)
-    sum_message.varint(2, CUMULATIVE_TEMPORALITY)
+    sum_message.varint(2, temporality)
     target.message(7, sum_message)
 
-def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot) -> None:
+def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot, temporality: int) -> None:
     if data.count < 0 or len(data.bucket_counts) != len(data.boundaries) + 1 or not is_finite(data.sum):
         raise TelemetryError("invalid OTLP histogram count, buckets or sum")
     if data.has_min_max and (data.count == 0 or not is_finite(data.minimum) or not is_finite(data.maximum) or data.minimum > data.maximum):
@@ -63,7 +64,7 @@ def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot) -> None:
         raise TelemetryError("empty OTLP histogram must have a zero sum")
     if data.count > 0:
         target.fixed64(4, data.count)
-    if data.count == 0 or data.has_min_max and data.minimum >= 0.0:
+    if data.has_sum and (data.count == 0 or data.has_min_max and data.minimum >= 0.0 or not data.has_min_max and temporality == DELTA_TEMPORALITY):
         if data.sum < 0.0:
             raise TelemetryError("OTLP histogram sum disagrees with a nonnegative minimum")
         target.double(5, data.sum)
@@ -87,7 +88,7 @@ def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot) -> None:
         previous = boundary
         has_previous = True
 
-def write_histogram(target: OtlpWriter, metric: MetricSnapshot, data: HistogramStorageSnapshot) -> None:
+def write_histogram(target: OtlpWriter, metric: MetricSnapshot, data: HistogramStorageSnapshot, temporality: int) -> None:
     if metric.descriptor.kind != InstrumentKind.Histogram:
         raise TelemetryError("OTLP histogram data does not match the descriptor kind")
     histogram: OtlpWriter = target.child(9)
@@ -95,31 +96,36 @@ def write_histogram(target: OtlpWriter, metric: MetricSnapshot, data: HistogramS
         point: OtlpWriter = histogram.child(1)
         write_point_time(point, metric)
         counts: HistogramSnapshot = item.data
-        write_histogram_point(point, counts)
+        write_histogram_point(point, counts, temporality)
         write_attributes(point, 9, None, item.attributes)
         if counts.has_min_max:
             point.double(11, counts.minimum)
             point.double(12, counts.maximum)
         histogram.message(1, point)
-    histogram.varint(2, CUMULATIVE_TEMPORALITY)
+    histogram.varint(2, temporality)
     target.message(9, histogram)
 
-def write_metric(target: OtlpWriter, metric: MetricSnapshot) -> None:
+def write_metric(target: OtlpWriter, metric: MetricSnapshot, temporality: int) -> None:
     if metric.start_time_ns < 0 or metric.time_ns <= 0 or metric.time_ns < metric.start_time_ns:
         raise TelemetryError("invalid OTLP metric timestamps")
+    if temporality == DELTA_TEMPORALITY and metric.time_ns == metric.start_time_ns:
+        raise TelemetryError("OTLP delta requires an advancing collection timestamp")
     validate_instrument_unit(metric.descriptor.unit)
     target.text(1, metric.descriptor.name)
     target.optional_text(2, metric.descriptor.description)
     target.optional_text(3, metric.descriptor.unit)
     match metric.data:
         case MetricData.Counter(counter):
-            write_counter(target, metric, counter)
+            write_counter(target, metric, counter, temporality)
         case MetricData.UpDownCounter(updown):
-            write_updown(target, metric, updown)
+            write_updown(target, metric, updown, temporality)
         case MetricData.Histogram(histogram):
-            write_histogram(target, metric, histogram)
+            write_histogram(target, metric, histogram, temporality)
 
 def encode_metrics_request(collection: MetricCollection, resource: Resource, max_payload_bytes: int) -> str:
+    temporality: int = CUMULATIVE_TEMPORALITY
+    if collection.temporality == MetricTemporality.Delta:
+        temporality = DELTA_TEMPORALITY
     request: OtlpWriter = request_writer(max_payload_bytes)
     has_data: bool = False
     for metric in collection.metrics:
@@ -163,7 +169,7 @@ def encode_metrics_request(collection: MetricCollection, resource: Resource, max
             active_identity = scope_key
             active_schema_url = item.scope.schema_url
         encoded: OtlpWriter = active_scope.child(2)
-        write_metric(encoded, item)
+        write_metric(encoded, item, temporality)
         active_scope.message(2, encoded)
         names[normalized_name] = True
     active_scope.optional_text(3, active_schema_url)

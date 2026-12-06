@@ -26,6 +26,10 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Added
 
+- Add independent delta readers for counters, up/down counters and explicit
+  histograms. Failed attempts preserve the pending interval. OTLP/HTTP
+  exports the selected temporality and Prometheus requires cumulative input.
+
 - Expose bounded provider-local metric diagnostics through a separate
   typed snapshot without registering or exporting diagnostic streams.
 

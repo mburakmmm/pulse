@@ -104,6 +104,25 @@ Successful snapshots advance the reader timestamp. Export success or failure
 leaves the underlying aggregation cumulative. `metrics.model` copies scope,
 descriptors, attributes, histogram arrays and points into each snapshot.
 
+### Delta readers
+
+Construct `DeltaMetricReader(clock, provider)` from `metrics.reader` and call
+`collect_and_export(exporter)` for each interval. Give each export pipeline
+its own reader. A reader is single-owner and holds one provider for its
+lifetime. The first interval starts at the provider epoch. Later intervals
+start at the reader's last committed collection. A new provider needs a new
+reader.
+
+Success commits the checkpoint. An OTLP partial success also commits the
+interval and returns the partial result, including the rejection count.
+Failed attempts keep the exact interval for the next call. A successful
+retry leaves observations made meanwhile for the next interval. An empty
+interval completes locally. A non-empty interval requires an advancing
+wall timestamp.
+
+OTLP/HTTP supports delta export. Use a separate cumulative reader for a
+Prometheus scrape. See [metric reader details](metrics.md#delta-collection).
+
 `exporters.memory.InMemoryMetricExporter` retains at most its configured number
 of collections, copies input and output snapshots, reports a typed limit failure
 when full and has idempotent shutdown. `exporters.console.ConsoleMetricExporter`
