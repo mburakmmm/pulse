@@ -1,7 +1,7 @@
 import nox.os
 from nox.os import OsError
 from api.context import SpanContext, TelemetryContext, empty_context
-from api.metrics import Counter, Histogram, UpDownCounter
+from api.metrics import Counter, GaugeCallback, GaugeObservation, Histogram, ObservableGauge, UpDownCounter
 from api.tracing import SpanKind, SpanSnapshot
 from core.attributes import AttributeValue, snapshot_attributes
 from core.clock import SystemClock
@@ -15,6 +15,20 @@ from otlp.config import OtlpCompression, OtlpSignal
 from otlp.http_transport import NoxOtlpHttpTransport, OtlpHttpClient
 from tracing.provider import RecordingTracer, new_recording_tracer_provider
 from tracing.span import RecordingSpan
+
+class ExampleElapsed(GaugeCallback):
+    started_ns: int
+    labels: dict[str, AttributeValue]
+
+    def __init__(self, started_ns: int, labels: dict[str, AttributeValue]) -> None:
+        self.started_ns = started_ns
+        self.labels = labels
+
+    def read(self, deadline_ns: int) -> GaugeObservation | None:
+        observed: int = SystemClock().monotonic_time_ns()
+        if observed >= deadline_ns:
+            return None
+        return GaugeObservation(max(0, observed - self.started_ns) // 1000000, self.labels)
 
 def ended_snapshot(span: RecordingSpan) -> SpanSnapshot:
     snapshot: SpanSnapshot | None = span.take_snapshot()
@@ -68,6 +82,7 @@ def run_example() -> None:
     labels: dict[str, AttributeValue] = {"operation": AttributeValue.Text("collector-demo")}
 
     started: int = clock.monotonic_time_ns()
+    elapsed: ObservableGauge = meter.create_observable_gauge("pulse.example.elapsed", "ms", "Time since the example operation started", ExampleElapsed(started, labels))
     root: RecordingSpan = tracer.start_recording_span("pulse.example.operation", empty_context(), SpanKind.Server)
     child_snapshot: SpanSnapshot | None = None
     try:
@@ -103,6 +118,8 @@ def run_example() -> None:
         if not export_succeeded(result):
             raise TelemetryError("Collector metrics export failed")
     finally:
+        elapsed.close()
+        provider.close()
         trace_exporter.shutdown()
         metric_exporter.shutdown()
     print("Collector accepted trace and metrics requests.")

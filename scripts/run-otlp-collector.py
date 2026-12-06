@@ -76,7 +76,7 @@ def verify_metrics(path: Path, temporality: str) -> None:
     metrics = collector_items(path, "resourceMetrics", "scopeMetrics", "metrics")
     by_name = {metric["name"]: metric for metric in metrics}
     expected_temporality = 1 if temporality == "delta" else 2
-    require(len(metrics) == 3, "Collector must receive exactly three metrics")
+    require(len(metrics) == 4, "Collector must receive exactly four metrics")
     for name, monotonic, total in [("operations", True, 1), ("active", False, 0)]:
         metric = by_name[f"pulse.example.{name}"]
         require(metric["unit"] == "1", "metric count unit differs")
@@ -105,6 +105,14 @@ def verify_metrics(path: Path, temporality: str) -> None:
         require(point["min"] == point["max"] == measured, "cumulative duration differs")
     bucket = next((i for i, bound in enumerate(bounds) if measured <= bound), len(bounds))
     require(buckets[bucket] == 1, "histogram sample is in the wrong bucket")
+    elapsed = by_name["pulse.example.elapsed"]
+    require(elapsed["unit"] == "ms", "gauge unit differs")
+    gauge = elapsed["gauge"]
+    require("aggregationTemporality" not in gauge, "gauge must not declare temporality")
+    gauge_point, = gauge["dataPoints"]
+    require("startTimeUnixNano" not in gauge_point and int(gauge_point["timeUnixNano"]) > 0, "invalid gauge point timestamp")
+    require(int(gauge_point["asInt"]) >= 0, "gauge value is negative")
+    require(attributes(gauge_point["attributes"]) == {"operation": {"stringValue": "collector-demo"}}, "gauge attributes differ")
 
 
 def verify_point(aggregate: dict) -> dict:

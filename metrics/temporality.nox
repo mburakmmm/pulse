@@ -127,6 +127,8 @@ def interval_metric(metric: MetricSnapshot, previous: MetricData, start: int, en
             histogram_delta: HistogramStorageSnapshot = delta_histogram(histogram, prior_histogram)
             if len(histogram_delta.points) > 0:
                 return MetricSnapshot(metric.scope, metric.descriptor, start, end, MetricData.Histogram(histogram_delta))
+        case MetricData.Gauge(point):
+            return MetricSnapshot(metric.scope, metric.descriptor, 0, end, MetricData.Gauge(point))
     return None
 
 def delta_collection(current: MetricCollection, prior: MetricCollection) -> MetricCollection:

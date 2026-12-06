@@ -63,6 +63,8 @@ def instrument_kind_name(kind: InstrumentKind) -> str:
             return "up_down_counter"
         case InstrumentKind.Histogram:
             return "histogram"
+        case InstrumentKind.ObservableGauge:
+            return "observable_gauge"
 
 def write_common_point_fields(writer: JsonWriter, attributes: AttributeSet, overflow: bool) -> None:
     writer.write_key("attributes")
@@ -161,6 +163,13 @@ def write_metric(writer: JsonWriter, metric: MetricSnapshot) -> None:
             dropped_attributes = snapshot.dropped_attributes
             overflow_measurements = snapshot.overflow_measurements
             write_histogram_points(writer, snapshot)
+        case MetricData.Gauge(point):
+            writer.begin_object()
+            writer.write_key("attributes")
+            write_attribute_set(writer, point.attributes)
+            writer.write_key("value")
+            writer.write_int(point.value)
+            writer.end_object()
     writer.end_array()
     writer.write_key("dropped_attributes")
     writer.write_int(dropped_attributes)

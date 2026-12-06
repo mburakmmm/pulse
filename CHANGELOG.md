@@ -6,6 +6,10 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Changed
 
+- Extend the metric model with `InstrumentKind.ObservableGauge` and
+  `MetricData.Gauge`. Update exhaustive matches over either enum to handle
+  the new variant.
+
 - Use the recording provider's creation time as the shared cumulative
   start timestamp. Each reader tracks its own successful snapshot time.
   Pass `start_time_ns` when using a deterministic clock.
@@ -25,6 +29,10 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 - Reserve `otel.metric.overflow` for SDK-generated metric points.
 
 ### Added
+
+- Add optional integer ObservableGauge callbacks to the single-owner meter
+  provider with registration handles, cooperative deadlines, privacy
+  filtering and Prometheus, console and OTLP output.
 
 - Add independent delta readers for counters, up/down counters and explicit
   histograms. Failed attempts preserve the pending interval. OTLP/HTTP

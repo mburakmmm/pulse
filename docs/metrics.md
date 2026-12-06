@@ -138,6 +138,31 @@ rates and suffix ordering are translated into family names without changing
 recorded values. The application owns the listener and chooses its bind address.
 See `docs/prometheus.md`.
 
+## Observable gauge lifecycle
+
+An integer observable gauge has one callback and at most one point per
+collection. Each cumulative or delta collection polls independently and
+copies the observation after applying attribute view filters and redaction.
+There is no cached point for an empty, late or failed callback. Delta
+readers replay a pending point as part of an existing failed export.
+
+Registrations use the provider's existing series and byte budgets.
+Closing a handle releases its callback and keeps the descriptor's
+reservation until provider close. The same descriptor can be registered
+again after closing its previous handle. Views with drop aggregation and
+no-op meters leave the callback idle. The concurrent provider rejects
+observable gauge registration.
+
+Gauge polling runs synchronously on the collecting caller, outside the
+collection gate. The round has a cooperative 50 ms monotonic budget.
+Callbacks receive the deadline, and Pulse discards late results and skips
+remaining callbacks when the deadline is exhausted. A callback that
+blocks can still delay its caller until it returns, so the supported
+contract requires trusted, nonblocking callbacks. Recursive collection and
+provider close during callback execution fail immediately. Cancellation
+propagates and releases the collection guard. Other callback errors and
+missed deadlines increment `gauge_callback_failures`.
+
 ## Concurrency status
 
 `ConcurrentMeterProvider` uses one atomic gate across meter registration,

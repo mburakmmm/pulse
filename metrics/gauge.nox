@@ -1,0 +1,57 @@
+from api.metrics import GaugeCallback, GaugeObservation, ObservableGauge
+from core.attributes import AttributeSet
+from core.clock import SystemClock
+from core.errors import TelemetryError
+from core.limits import AttributeLimits
+from metrics.cardinality import MetricBudget, snapshot_metric_attributes
+
+class GaugePoint:
+    value: int
+    attributes: AttributeSet
+
+    def __init__(self, value: int, attributes: AttributeSet) -> None:
+        self.value = value
+        self.attributes = attributes
+
+class GaugeRegistration(ObservableGauge):
+    _callback: GaugeCallback | None
+    _limits: AttributeLimits
+    _keys: list[str] | None
+    _budget: MetricBudget
+
+    def __init__(self, callback: GaugeCallback, limits: AttributeLimits, keys: list[str] | None, budget: MetricBudget) -> None:
+        self._callback = callback
+        self._limits = limits
+        self._keys = keys
+        self._budget = budget
+
+    def active(self) -> bool:
+        return self._callback is not None
+
+    def close(self) -> None:
+        self._callback = None
+
+    def sample(self, deadline_ns: int) -> GaugePoint | None:
+        callback: GaugeCallback | None = self._callback
+        if callback is None:
+            return None
+        clock: SystemClock = SystemClock()
+        if clock.monotonic_time_ns() >= deadline_ns:
+            self._budget.note_gauge_failure()
+            return None
+        try:
+            observation: GaugeObservation | None = callback.read(deadline_ns)
+            if not self.active():
+                return None
+            if clock.monotonic_time_ns() >= deadline_ns:
+                self._budget.note_gauge_failure()
+                return None
+            if observation is not None:
+                attributes: AttributeSet = snapshot_metric_attributes(observation.attributes, self._limits, self._keys)
+                self._budget.note_dropped_attributes(attributes.dropped_count)
+                return GaugePoint(observation.value, attributes)
+        except CancelledError as cancellation:
+            raise cancellation
+        except Exception:
+            self._budget.note_gauge_failure()
+        return None

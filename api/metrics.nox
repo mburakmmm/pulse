@@ -12,6 +12,22 @@ class Histogram:
     def record(self, value: float, attributes: dict[str, AttributeValue]) -> None:
         return
 
+class GaugeObservation:
+    value: int
+    attributes: dict[str, AttributeValue]
+
+    def __init__(self, value: int, attributes: dict[str, AttributeValue]) -> None:
+        self.value = value
+        self.attributes = attributes
+
+class GaugeCallback:
+    def read(self, deadline_ns: int) -> GaugeObservation | None:
+        return None
+
+class ObservableGauge:
+    def close(self) -> None:
+        return
+
 class Meter:
     def create_counter(self, name: str, unit: str, description: str) -> Counter:
         return Counter()
@@ -23,6 +39,9 @@ class Meter:
     def create_histogram(self, name: str, unit: str, description: str) -> Histogram:
 
         return Histogram()
+
+    def create_observable_gauge(self, name: str, unit: str, description: str, callback: GaugeCallback) -> ObservableGauge:
+        return ObservableGauge()
 
 class MeterProvider:
     def get_meter(self, name: str, version: str | None, schema_url: str | None) -> Meter:

@@ -20,6 +20,7 @@ class MetricBudget:
     _dropped_attributes: int
     _overflow_measurements: int
     _registration_conflicts: int
+    _gauge_failures: int
 
     def __init__(self, limits: MetricLimits) -> None:
         self.limits = limits
@@ -28,6 +29,7 @@ class MetricBudget:
         self._dropped_attributes = 0
         self._overflow_measurements = 0
         self._registration_conflicts = 0
+        self._gauge_failures = 0
 
     def try_reserve(self, estimated_bytes: int) -> bool:
 
@@ -50,8 +52,11 @@ class MetricBudget:
     def note_registration_conflict(self) -> None:
         self._registration_conflicts = add_diagnostic_count(self._registration_conflicts, 1)
 
+    def note_gauge_failure(self) -> None:
+        self._gauge_failures = add_diagnostic_count(self._gauge_failures, 1)
+
     def diagnostics_snapshot(self) -> MetricDiagnostics:
-        return MetricDiagnostics(self._dropped_attributes, self._overflow_measurements, self._registration_conflicts)
+        return MetricDiagnostics(self._dropped_attributes, self._overflow_measurements, self._registration_conflicts, self._gauge_failures)
 
 def add_diagnostic_count(current: int, count: int) -> int:
     if count <= 0:

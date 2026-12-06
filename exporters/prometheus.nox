@@ -156,6 +156,8 @@ def prometheus_family_name_with_unit(name: str, kind: InstrumentKind, unit: str)
             pass
         case InstrumentKind.Histogram:
             pass
+        case InstrumentKind.ObservableGauge:
+            pass
     core: str = without_ascii_suffix(base, type_suffix)
     translated_unit: str = prometheus_unit_name(unit)
     if translated_unit != "":
@@ -245,6 +247,8 @@ def render_family_header(name: str, description: str, kind: InstrumentKind) -> s
             metric_type = "gauge"
         case InstrumentKind.Histogram:
             metric_type = "histogram"
+        case InstrumentKind.ObservableGauge:
+            metric_type = "gauge"
     result: str = ""
     if nox.strings.byte_len(description) > 0:
         result += "# HELP " + name + " " + escape_help(description) + "\n"
@@ -335,6 +339,10 @@ def render_metric(metric: MetricSnapshot) -> str:
                 case _:
                     raise TelemetryError("Prometheus metric descriptor and histogram data disagree")
             result += render_histogram_points(name, snapshot)
+        case MetricData.Gauge(point):
+            if metric.descriptor.kind != InstrumentKind.ObservableGauge:
+                raise TelemetryError("Prometheus metric descriptor and gauge data disagree")
+            result += name + render_labels(point.attributes, None, "") + " " + str(point.value) + "\n"
     return result
 
 def render_target_info(resource: Resource, resource_attribute_allowlist: list[str]) -> str:

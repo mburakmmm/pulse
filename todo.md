@@ -482,7 +482,7 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 - [x] Delta okuyucusu yalnızca tamamlanan aralığı kontrol noktası olarak kaydediyor. Sağlayıcının kümülatif değerleri korunuyor.
 - [x] Kümülatif restart semantiği doğrulandı. Yeni sağlayıcı kendi başlangıcı ve yeni sayaç toplamıyla başlıyor.
 - [x] Kümülatif Prometheus ve OTLP okumaları aynı toplamları bağımsız toplama zamanlarıyla görüyor.
-- [ ] ObservableGauge yalnız callback lifecycle iki backend'de güvenliyse.
+- [x] ObservableGauge tek sahipli sağlayıcıda bir tamsayı noktası ve işbirlikçi callback süresiyle çalışıyor. LLVM ve QBE’de ayrı okuyucular, iptal, kapanış, gizlilik ve geç örnekler doğrulandı.
 - [ ] ObservableCounter/UpDownCounter spec gerekliyse ve güvenliyse.
 - [ ] Exemplars yalnız gerçek sampled context, bounded reservoir ve privacy policy ile.
 - [ ] Uygulanmayan advanced feature'ları açıkça `unsupported` işaretle.

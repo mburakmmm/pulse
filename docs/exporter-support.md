@@ -25,8 +25,9 @@ current bounds and explicit limitations are documented in `docs/prometheus.md`.
 The HTTP adapter returns a response but never starts or configures a process-global
 listener. Applications own bind exposure and server lifecycle.
 
-The typed OTLP request encoder supports protobuf traces and metrics with
-either metric temporality. Its constructor rejects logs, JSON and invalid byte
+The typed OTLP request encoder supports protobuf traces, cumulative and
+delta sums and histograms, and observable integer gauge points. Its
+constructor rejects logs, JSON and invalid byte
 limits. It exposes the validated `application/x-protobuf` media type.
 
 The HTTP client defaults to identity encoding. Use
@@ -90,7 +91,7 @@ their own wait and attempt limits.
 
 The [Collector example](../examples/otlp_collector.nox) exports one
 operation with a parent and child span, a counter, an active-operation
-sum and a latency histogram. Set `PULSE_OTLP_ENDPOINT` to the Collector's
+sum, a latency histogram and an elapsed-time gauge. Set `PULSE_OTLP_ENDPOINT` to the Collector's
 base HTTP endpoint. The example opts into plain HTTP for the IPv4 loopback
 address and uses HTTPS for other destinations. Set
 `PULSE_OTLP_COMPRESSION=gzip` to enable compression for both signals. Set

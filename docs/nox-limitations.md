@@ -406,6 +406,17 @@ design boundaries.
 - Pulse uses distinct arms for success and partial success when committing
   the checkpoint.
 
+### NOX-ASYNC-003 — A synchronous gauge callback uses a cooperative deadline
+
+- Status: `DESIGN-LIMIT` for the synchronous NOX callback path. With
+  NOX `2.2.126` on LLVM and QBE, the gauge lifecycle test uses the public
+  `nox.time.sleep_ms(125)` API inside a callback. Collection stays on the
+  callback's call stack longer than its 50 ms deadline, then discards the
+  observation and increments the failure count.
+- Pulse accepts only caller-owned, nonblocking gauge callbacks under this
+  contract. The provider guards re-entry, gives callbacks a deadline and
+  stops starting callbacks when the round budget expires.
+
 ### NOX-HTTP-005 — Top-level `serve()` is not a handler join barrier
 
 - Status: `DESIGN-LIMIT`, re-verified on NOX 2.2.126. The optional third
@@ -605,6 +616,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 8 — OTLP gzip requests | `NOX-TYPE-008` on 2.2.126 and 2.2.183 | Checker probe and two-backend gzip round-trip with independent decoding and Collector 0.166.0 |
 | Phase 9 — metric views | `NOX-TYPE-009` on 2.2.126 and 2.2.193 | Checker probe and separate histogram boundary local |
 | Phase 9 — delta readers | `NOX-TYPE-010` on 2.2.126 and 2.2.194 | Parser probe and distinct terminal export result arms |
+| Phase 9 — observable gauges | `NOX-ASYNC-003` on 2.2.126 | Two-backend callback lifecycle and late-result test |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

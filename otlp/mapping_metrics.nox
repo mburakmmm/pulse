@@ -20,6 +20,8 @@ def metric_point_count(data: MetricData) -> int:
             return len(updown.points)
         case MetricData.Histogram(histogram):
             return len(histogram.points)
+        case MetricData.Gauge(_):
+            return 1
 
 def write_point_time(target: OtlpWriter, metric: MetricSnapshot) -> None:
     if metric.start_time_ns > 0:
@@ -121,6 +123,12 @@ def write_metric(target: OtlpWriter, metric: MetricSnapshot, temporality: int) -
             write_updown(target, metric, updown, temporality)
         case MetricData.Histogram(histogram):
             write_histogram(target, metric, histogram, temporality)
+        case MetricData.Gauge(point):
+            if metric.descriptor.kind != InstrumentKind.ObservableGauge or metric.start_time_ns != 0:
+                raise TelemetryError("invalid OTLP gauge descriptor or timestamp")
+            gauge: OtlpWriter = target.child(5)
+            write_integer_point(gauge, metric, point.value, point.attributes)
+            target.message(5, gauge)
 
 def encode_metrics_request(collection: MetricCollection, resource: Resource, max_payload_bytes: int) -> str:
     temporality: int = CUMULATIVE_TEMPORALITY

@@ -2,6 +2,7 @@ from core.attributes import AttributeSet
 from core.errors import TelemetryError
 from core.scope import InstrumentationScope
 from metrics.counter_storage import CounterPointSnapshot, CounterStorageSnapshot
+from metrics.gauge import GaugePoint
 from metrics.histogram import HistogramSnapshot
 from metrics.histogram_storage import HistogramPointSnapshot, HistogramStorageSnapshot
 from metrics.instruments import InstrumentDescriptor, InstrumentKind
@@ -36,6 +37,7 @@ enum MetricData:
     Counter(snapshot: CounterStorageSnapshot)
     UpDownCounter(snapshot: UpDownStorageSnapshot)
     Histogram(snapshot: HistogramStorageSnapshot)
+    Gauge(point: GaugePoint)
 
 class MetricSnapshot:
     scope: MetricScopeSnapshot
@@ -115,6 +117,8 @@ def copy_metric_data(data: MetricData) -> MetricData:
             return MetricData.UpDownCounter(copy_updown_storage_snapshot(snapshot))
         case MetricData.Histogram(snapshot):
             return MetricData.Histogram(copy_histogram_storage_snapshot(snapshot))
+        case MetricData.Gauge(point):
+            return MetricData.Gauge(GaugePoint(point.value, copy_attribute_set(point.attributes)))
 
 def copy_metric_snapshot(snapshot: MetricSnapshot) -> MetricSnapshot:
     scope: MetricScopeSnapshot = MetricScopeSnapshot(snapshot.scope.name, snapshot.scope.version, snapshot.scope.schema_url, copy_attribute_set(snapshot.scope.attributes))

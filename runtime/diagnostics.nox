@@ -2,11 +2,13 @@ class MetricDiagnostics:
     dropped_attributes: int
     overflow_measurements: int
     registration_conflicts: int
+    gauge_callback_failures: int
 
-    def __init__(self, dropped_attributes: int, overflow_measurements: int, registration_conflicts: int) -> None:
+    def __init__(self, dropped_attributes: int, overflow_measurements: int, registration_conflicts: int, gauge_callback_failures: int = 0) -> None:
         self.dropped_attributes = dropped_attributes
         self.overflow_measurements = overflow_measurements
         self.registration_conflicts = registration_conflicts
+        self.gauge_callback_failures = gauge_callback_failures
 
 class SpanBatchDiagnostics:
     retried_attempts: int

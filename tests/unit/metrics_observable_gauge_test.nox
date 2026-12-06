@@ -1,0 +1,149 @@
+import nox.strings
+import nox.test
+import nox.time
+from api.metrics import GaugeCallback, GaugeObservation, Meter, NoopMeterProvider, ObservableGauge
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import TelemetryError
+from core.limits import MetricLimits, default_attribute_limits, default_metric_limits, default_record_limits
+from exporters.console import render_metric_collection_json
+from exporters.prometheus import render_metrics
+from metrics.model import MetricCollection
+from metrics.provider import ConcurrentMeterProvider, SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader
+from metrics.views import MetricView
+
+class Probe(GaugeCallback):
+    provider: SingleOwnerMeterProvider
+    calls: int
+    mode: str
+    reentry_rejected: bool
+    close_rejected: bool
+    handle: ObservableGauge | None
+    values: dict[str, AttributeValue]
+
+    def __init__(self, provider: SingleOwnerMeterProvider) -> None:
+        self.provider = provider
+        self.calls = 0
+        self.mode = "sample"
+        self.reentry_rejected = False
+        self.close_rejected = False
+        self.handle = None
+        self.values = {"state": AttributeValue.Text("ready"), "authorization": AttributeValue.Text("private-token")}
+
+    def read(self, deadline_ns: int) -> GaugeObservation | None:
+        self.calls += 1
+        nox.test.assert_true(deadline_ns > 0, "callback receives a monotonic deadline")
+        if self.mode == "slow":
+            nox.time.sleep_ms(125)
+        if self.mode == "cancel":
+            raise CancelledError("private cancellation detail")
+        if self.mode == "fail":
+            raise TelemetryError("private callback detail")
+        if self.mode == "empty":
+            return None
+        if self.mode == "reenter":
+            try:
+                self.provider.collection_snapshot(100, 110)
+            except TelemetryError:
+                self.reentry_rejected = True
+            try:
+                self.provider.close()
+            except TelemetryError:
+                self.close_rejected = True
+        if self.mode == "close":
+            current: ObservableGauge | None = self.handle
+            if current is not None:
+                current.close()
+        return GaugeObservation(-self.calls, self.values)
+
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=100)
+meter: Meter = provider.get_meter("gauges", None, None)
+probe: Probe = Probe(provider)
+probe.mode = "reenter"
+handle: ObservableGauge = meter.create_observable_gauge("queue.depth", "1", "instantaneous depth", probe)
+probe.handle = handle
+nox.test.assert_eq_int(probe.calls, 0, "registration is silent")
+first: CumulativeMetricReader = CumulativeMetricReader(TestClock(110, 0))
+second: CumulativeMetricReader = CumulativeMetricReader(TestClock(120, 0))
+original: MetricCollection = first.collect(provider)
+nox.test.assert_true(probe.reentry_rejected and probe.close_rejected, "recursive collection and provider close are rejected")
+old_text: str = render_metrics(original, 4096)
+nox.test.assert_true(nox.strings.contains(old_text, "queue_depth{state=\"ready\"} -1"), "Prometheus exposes the observed value as a gauge")
+nox.test.assert_true(not nox.strings.contains(old_text, "private-token"), "gauge removes sensitive attributes")
+nox.test.assert_eq_int(original.metrics[0].start_time_ns, 0, "gauge has a point timestamp only")
+probe.values["state"] = AttributeValue.Text("busy")
+new_text: str = render_metrics(second.collect(provider), 4096)
+nox.test.assert_true(nox.strings.contains(new_text, "queue_depth{state=\"busy\"} -2"), "a second reader independently polls the callback")
+nox.test.assert_true(nox.strings.contains(render_metrics(original, 4096), "state=\"ready\""), "captured observations do not alias user attributes")
+
+probe.mode = "empty"
+nox.test.assert_eq_int(len(first.collect(provider).metrics), 0, "an omitted observation does not reuse a prior sample")
+probe.mode = "fail"
+nox.test.assert_eq_int(len(first.collect(provider).metrics), 0, "failed callback cannot publish a stale point")
+nox.test.assert_eq_int(provider.diagnostics_snapshot().gauge_callback_failures, 1, "callback failure is counted without its private text")
+probe.mode = "cancel"
+cancelled: bool = False
+try:
+    first.collect(provider)
+except CancelledError:
+    cancelled = True
+nox.test.assert_true(cancelled, "cancellation escapes collection")
+probe.mode = "sample"
+nox.test.assert_eq_int(len(first.collect(provider).metrics), 1, "collection recovers after cancellation")
+probe.mode = "close"
+nox.test.assert_eq_int(len(first.collect(provider).metrics), 0, "closing a handle during polling discards its sample")
+handle.close()
+replacement: Probe = Probe(provider)
+replacement_handle: ObservableGauge = meter.create_observable_gauge("queue.depth", "1", "instantaneous depth", replacement)
+handle.close()
+nox.test.assert_true(nox.strings.contains(render_metric_collection_json(first.collect(provider)), "\"value\":-1"), "a stale handle cannot close replacement registration")
+provider.close()
+provider.close()
+replacement_handle.close()
+blocked: bool = False
+try:
+    first.collect(provider)
+except TelemetryError:
+    blocked = True
+nox.test.assert_true(blocked, "closed provider cannot poll callbacks")
+nox.test.assert_eq_int(replacement.calls, 1, "provider shutdown stops further polling")
+
+views: list[MetricView] = [MetricView("slow", attribute_keys=["state"]), MetricView("disabled", drop=True)]
+timed: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), views=views, start_time_ns=100)
+timed_meter: Meter = timed.get_meter("timed", None, None)
+slow: Probe = Probe(timed)
+slow.mode = "slow"
+timed_meter.create_observable_gauge("slow", "1", "", slow)
+unpolled: Probe = Probe(timed)
+timed_meter.create_observable_gauge("disabled", "1", "", unpolled)
+NoopMeterProvider().get_meter("noop", None, None).create_observable_gauge("noop", "1", "", unpolled)
+started: int = nox.time.monotonic_ns()
+nox.test.assert_eq_int(len(timed.cumulative_snapshot(120).metrics), 0, "a late result is discarded")
+nox.test.assert_true(nox.time.monotonic_ns() - started >= 50000000, "a synchronous callback can run beyond its cooperative deadline")
+nox.test.assert_eq_int(timed.diagnostics_snapshot().gauge_callback_failures, 1, "deadline miss is reported")
+nox.test.assert_eq_int(unpolled.calls, 0, "dropped views and no-op meters do not poll")
+slow.mode = "sample"
+nox.test.assert_eq_int(len(timed.cumulative_snapshot(130).metrics), 1, "the next collection uses a fresh deadline")
+timed.close()
+
+concurrent: ConcurrentMeterProvider = ConcurrentMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits())
+concurrent_rejected: bool = False
+try:
+    concurrent.get_meter("concurrent", None, None).create_observable_gauge("unsafe", "1", "", unpolled)
+except TelemetryError:
+    concurrent_rejected = True
+nox.test.assert_true(concurrent_rejected, "shared providers reject caller-owned callbacks")
+concurrent.close_after_join()
+
+bounded: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), MetricLimits(1, 1, 100000, 1023), default_record_limits())
+bounded_meter: Meter = bounded.get_meter("bounded", None, None)
+bounded_meter.create_observable_gauge("first", "1", "", unpolled).close()
+bounded_rejected: bool = False
+try:
+    bounded_meter.create_observable_gauge("second", "1", "", unpolled)
+except TelemetryError:
+    bounded_rejected = True
+nox.test.assert_true(bounded_rejected, "gauge registration obeys the shared series budget")
+bounded_meter.create_observable_gauge("first", "1", "", unpolled).close()
+bounded.close()

@@ -25,6 +25,8 @@ def metric_kind(data: MetricData) -> int:
             kind = 2
         case MetricData.Histogram(_):
             kind = 3
+        case MetricData.Gauge(_):
+            kind = 4
     return kind
 
 def write_points(writer: JsonWriter, data: MetricData) -> None:
@@ -35,6 +37,8 @@ def write_points(writer: JsonWriter, data: MetricData) -> None:
             write_updown_points(writer, snapshot)
         case MetricData.Histogram(snapshot):
             write_histogram_points(writer, snapshot)
+        case MetricData.Gauge(point):
+            writer.write_int(point.value)
 
 data: MetricData = MetricData.Counter(CounterStorageSnapshot([], 0, 0))
 writer: JsonWriter = JsonWriter()

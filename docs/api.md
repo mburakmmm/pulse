@@ -133,6 +133,20 @@ configured byte limit. This JSON is a diagnostic console format, not OTLP JSON.
 Both exporters are synchronous and single-owner; neither creates a worker,
 listener or network request.
 
+### Observable gauges
+
+Implement `api.metrics.GaugeCallback.read(deadline_ns)` and register it
+with `meter.create_observable_gauge(name, unit, description, callback)`.
+A callback returns one `GaugeObservation(value, attributes)` with a signed
+64-bit value, or `None` to skip that collection. Each collection polls its
+own callbacks. The supplied deadline is an absolute system monotonic time.
+
+Use gauges on `SingleOwnerMeterProvider` with local, cooperative callbacks
+that return promptly. Close the returned handle to release the callback,
+or call `provider.close()` to close the single-owner provider and all its
+gauges. Prometheus renders a gauge family and OTLP sends a timestamped
+Gauge point with the exact integer value.
+
 ### Trace and OTLP exporters
 
 Trace snapshots use `exporters.interface.SpanExporter`. The SDK's one-shot
