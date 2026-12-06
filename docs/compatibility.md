@@ -726,6 +726,25 @@ in both identity and gzip modes.
 passed all ten jobs for `0c47e100b7fe51391255069dee4eee5bb9f007bb`,
 including both backends on macOS ARM64, Linux x64, Linux ARM64 and Windows x64.
 
+## Independent delta metric readers
+
+With the pinned NOX 2.2.126 on macOS ARM64, both backends passed the
+independent checkpoint tests for counters, up/down counters and histograms.
+The tests exercise exact interval replay, fresh measurements after a failed
+export, terminal partial success, reentrant rejection, signed subtraction
+overflow and separate scope and series identities. The cumulative scrape
+retains the full counter total and rejects delta collections.
+
+Collector 0.166.0 verified delta temporalities, timestamps, sums and
+histogram buckets in its file export for both backends. The conformance
+script also checks cumulative identity and gzip requests.
+
+[CI #60](https://github.com/mburakmmm/pulse/actions/runs/47668117394)
+passed all ten jobs for `3fab4c351b151cda7f328375aebc4a574d92188e`.
+LLVM and QBE passed the core suite on macOS ARM64, Linux x64, Linux ARM64
+and Windows x64. The Linux x64 Collector job verified gzip delta export
+for both backends alongside the cumulative protobuf fixtures.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.

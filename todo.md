@@ -477,7 +477,7 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 - [x] View’lar enstrüman kaydında çözülüyor. İzin listesi kardinalite hesabından önce uygulanıyor. QBE ve LLVM testleri Prometheus çıktısını ve eşzamanlı kayıt altında özel kovaları doğruladı. [CI #57](https://github.com/mburakmmm/pulse/actions/runs/47549590915) · [Protobuf ve uyumluluk kanıtı](docs/compatibility.md#metric-views)
 - [x] SDK tanı sayaçları sağlayıcıya özgü `diagnostics_snapshot()` üzerinden okunuyor. Kullanıcı metrik koleksiyonuna tanı serisi eklenmiyor. QBE ve LLVM’de taşma işareti, gizlilik ve başarısız exporter testi geçti. [CI #58](https://github.com/mburakmmm/pulse/actions/runs/47566126892)
 - [x] Her kümülatif okuyucu son başarılı snapshot zamanını bağımsız tutuyor. Okuyucular aynı sağlayıcı başlangıcını ve ölçüm toplamlarını kullanıyor. [CI #59](https://github.com/mburakmmm/pulse/actions/runs/47567048475)
-- [x] Her delta okuyucusu kendi kontrol noktasını tutuyor. Counter, UpDownCounter ve histogram için iki backend doğrulandı.
+- [x] Her delta okuyucusu kendi kontrol noktasını tutuyor. Counter, UpDownCounter ve histogram için iki backend doğrulandı. [CI #60](https://github.com/mburakmmm/pulse/actions/runs/47668117394)
 - [x] Başarısız dışa aktarımda aynı aralık tekrar sunuluyor. OTLP kısmi başarıda kabul edilen noktalar tekrar gönderilmiyor.
 - [x] Delta okuyucusu yalnızca tamamlanan aralığı kontrol noktası olarak kaydediyor. Sağlayıcının kümülatif değerleri korunuyor.
 - [x] Kümülatif restart semantiği doğrulandı. Yeni sağlayıcı kendi başlangıcı ve yeni sayaç toplamıyla başlıyor.

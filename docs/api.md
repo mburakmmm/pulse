@@ -123,6 +123,8 @@ wall timestamp.
 OTLP/HTTP supports delta export. Use a separate cumulative reader for a
 Prometheus scrape. See [metric reader details](metrics.md#delta-collection).
 
+### Metric exporters
+
 `exporters.memory.InMemoryMetricExporter` retains at most its configured number
 of collections, copies input and output snapshots, reports a typed limit failure
 when full and has idempotent shutdown. `exporters.console.ConsoleMetricExporter`
@@ -130,6 +132,8 @@ emits one JsonWriter-escaped structured metrics record only when it fits the
 configured byte limit. This JSON is a diagnostic console format, not OTLP JSON.
 Both exporters are synchronous and single-owner; neither creates a worker,
 listener or network request.
+
+### Trace and OTLP exporters
 
 Trace snapshots use `exporters.interface.SpanExporter`. The SDK's one-shot
 path is `export_ended_span(span, exporter)`. Use

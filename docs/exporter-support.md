@@ -25,8 +25,8 @@ current bounds and explicit limitations are documented in `docs/prometheus.md`.
 The HTTP adapter returns a response but never starts or configures a process-global
 listener. Applications own bind exposure and server lifecycle.
 
-The typed OTLP request encoder accepts traces or cumulative and delta metrics with
-protobuf encoding. Its constructor rejects logs, JSON and invalid byte
+The typed OTLP request encoder supports protobuf traces and metrics with
+either metric temporality. Its constructor rejects logs, JSON and invalid byte
 limits. It exposes the validated `application/x-protobuf` media type.
 
 The HTTP client defaults to identity encoding. Use
@@ -93,7 +93,8 @@ operation with a parent and child span, a counter, an active-operation
 sum and a latency histogram. Set `PULSE_OTLP_ENDPOINT` to the Collector's
 base HTTP endpoint. The example opts into plain HTTP for the IPv4 loopback
 address and uses HTTPS for other destinations. Set
-`PULSE_OTLP_COMPRESSION=gzip` to enable compression for both signals.
+`PULSE_OTLP_COMPRESSION=gzip` to enable compression for both signals. Set
+`PULSE_OTLP_METRIC_TEMPORALITY=delta` to send a delta metric interval.
 
 Use the pinned, checksum-verified `otelcol` 0.166.0 binary to run the
 isolated loopback test. The harness runs both identity and gzip modes

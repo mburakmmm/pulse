@@ -76,7 +76,7 @@ The provider intentionally has no global singleton, worker, reader, exporter,
 or implicit export loop. It is not safe for concurrent use and MUST remain confined
 to one owner until a general concurrent provider is implemented and tested.
 
-## Cumulative collection and exporters
+## Cumulative collection
 
 Both recording providers capture the cumulative start timestamp at creation.
 Tests and applications using an injected clock can pass `start_time_ns` with a
@@ -98,14 +98,15 @@ exporter copies again on ingress and egress, has a finite collection capacity an
 returns a typed limit failure instead of growing indefinitely. Its flush is
 immediate and shutdown is idempotent.
 
-### Delta collection
+## Delta collection
 
 Each `DeltaMetricReader` retains one committed snapshot and at most one
-pending interval from its bound provider. Its state is bounded by that
-provider's configured series and aggregation limits. Use one reader per export
-destination and keep the number of readers bounded in the application.
-Publish the same pending interval after a failure. Pulse returns the
-exporter's result on each call and leaves retry scheduling to the caller.
+pending interval with its ending snapshot. These snapshots are sized by the
+bound provider's instrument and series limits and use memory in addition to
+its live aggregation budget. Use one reader per export destination and keep
+the number of readers bounded in the application.
+After a failure, the next call offers the same pending interval. Pulse
+returns the exporter's result and leaves retry scheduling to the caller.
 A transport failure can leave delivery ambiguous, so retries may deliver
 the interval more than once. OTLP partial success is terminal and reports
 rejected points without replaying the accepted points.
@@ -118,6 +119,8 @@ negative observation in a series, its delta sums are absent. Delta
 histogram extrema are absent because cumulative extrema cannot recover the
 interval range. The first interval starts at the provider epoch. New
 series included later use the reader's interval start.
+
+## Metric exporters
 
 The console exporter renders deterministic structured JSON with `JsonWriter`,
 preserving signed 64-bit integers and escaping caller text. Sensitive attributes
