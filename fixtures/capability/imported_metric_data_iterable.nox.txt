@@ -12,5 +12,7 @@ def write_points(writer: JsonWriter, data: MetricData) -> None:
         case MetricData.Histogram(snapshot):
             for point in snapshot.points:
                 writer.write_int(point.data.count)
+        case MetricData.Gauge(gauge):
+            writer.write_int(gauge.value)
 
 print("codegen probe")
