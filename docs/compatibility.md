@@ -745,6 +745,23 @@ LLVM and QBE passed the core suite on macOS ARM64, Linux x64, Linux ARM64
 and Windows x64. The Linux x64 Collector job verified gzip delta export
 for both backends alongside the cumulative protobuf fixtures.
 
+## Observable gauge callbacks
+
+With pinned NOX 2.2.126 on macOS ARM64, LLVM and QBE passed registration,
+per-reader sampling, re-entry rejection, cancellation cleanup, handle
+replacement, provider shutdown, privacy and series-budget tests.
+The late-callback test verifies that the cooperative deadline discards
+overdue observations and that the next collection recovers.
+
+Collector 0.166.0 verified a signed-integer OTLP Gauge point with a
+collection timestamp and without an aggregation temporality or a start
+timestamp. This check runs with both cumulative and delta metric readers.
+
+[CI #62](https://github.com/mburakmmm/pulse/actions/runs/47670284983)
+passed all ten jobs for `154af13a338493d4eac9d3ac788c8ca2d4a7fc3e`.
+The four-platform core matrix, type capability audit, Prometheus gate
+and Linux x64 Collector gate passed.
+
 ## Remaining audit work
 
 - System-trusted TLS success and isolated hostname mismatch in the CI matrix.
