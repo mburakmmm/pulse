@@ -1,4 +1,4 @@
-from api.metrics import GaugeCallback, GaugeObservation, ObservableGauge
+from api.metrics import GaugeCallback, GaugeObservation, ObservableGauge, SumCallback, SumObservation
 from core.attributes import AttributeSet
 from core.clock import SystemClock
 from core.errors import TelemetryError
@@ -13,45 +13,85 @@ class GaugePoint:
         self.value = value
         self.attributes = attributes
 
-class GaugeRegistration(ObservableGauge):
+class ObservablePoint:
+    value: int
+    attributes: AttributeSet
+    start_time_ns: int
+
+    def __init__(self, value: int, attributes: AttributeSet, start_time_ns: int) -> None:
+        self.value = value
+        self.attributes = attributes
+        self.start_time_ns = start_time_ns
+
+class ObservableRegistration(ObservableGauge):
     _callback: GaugeCallback | None
+    _sum_callback: SumCallback | None
     _limits: AttributeLimits
     _keys: list[str] | None
     _budget: MetricBudget
 
-    def __init__(self, callback: GaugeCallback, limits: AttributeLimits, keys: list[str] | None, budget: MetricBudget) -> None:
+    def __init__(self, callback: GaugeCallback | None, sum_callback: SumCallback | None, limits: AttributeLimits, keys: list[str] | None, budget: MetricBudget) -> None:
         self._callback = callback
+        self._sum_callback = sum_callback
         self._limits = limits
         self._keys = keys
         self._budget = budget
 
     def active(self) -> bool:
-        return self._callback is not None
+        return self._callback is not None or self._sum_callback is not None
 
     def close(self) -> None:
         self._callback = None
+        self._sum_callback = None
 
-    def sample(self, deadline_ns: int) -> GaugePoint | None:
-        callback: GaugeCallback | None = self._callback
-        if callback is None:
+    def sample(self, deadline_ns: int, time_ns: int, monotonic: bool) -> ObservablePoint | None:
+        if not self.active():
             return None
         clock: SystemClock = SystemClock()
+        is_sum: bool = self._sum_callback is not None
         if clock.monotonic_time_ns() >= deadline_ns:
-            self._budget.note_gauge_failure()
+            self.note_failure(is_sum)
             return None
         try:
-            observation: GaugeObservation | None = callback.read(deadline_ns)
+            callback: GaugeCallback | None = self._callback
+            sum_callback: SumCallback | None = self._sum_callback
+            value: int = 0
+            start_time_ns: int = 0
+            values: dict[str, AttributeValue] = {}
+            observed: bool = False
+            if callback is not None:
+                gauge: GaugeObservation | None = callback.read(deadline_ns)
+                if gauge is not None:
+                    observed = True
+                    value = gauge.value
+                    values = gauge.attributes
+            elif sum_callback is not None:
+                observation: SumObservation | None = sum_callback.read(deadline_ns)
+                if observation is not None:
+                    observed = True
+                    value = observation.value
+                    start_time_ns = observation.start_time_ns
+                    values = observation.attributes
             if not self.active():
                 return None
             if clock.monotonic_time_ns() >= deadline_ns:
-                self._budget.note_gauge_failure()
+                self.note_failure(is_sum)
                 return None
-            if observation is not None:
-                attributes: AttributeSet = snapshot_metric_attributes(observation.attributes, self._limits, self._keys)
-                self._budget.note_dropped_attributes(attributes.dropped_count)
-                return GaugePoint(observation.value, attributes)
+            if not observed:
+                return None
+            if is_sum and (start_time_ns <= 0 or start_time_ns > time_ns or monotonic and value < 0):
+                raise TelemetryError("invalid observable sum point")
+            attributes: AttributeSet = snapshot_metric_attributes(values, self._limits, self._keys)
+            self._budget.note_dropped_attributes(attributes.dropped_count)
+            return ObservablePoint(value, attributes, start_time_ns)
         except CancelledError as cancellation:
             raise cancellation
         except Exception:
-            self._budget.note_gauge_failure()
+            self.note_failure(is_sum)
         return None
+
+    def note_failure(self, is_sum: bool) -> None:
+        if is_sum:
+            self._budget.note_sum_failure()
+        else:
+            self._budget.note_gauge_failure()

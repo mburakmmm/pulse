@@ -37,7 +37,7 @@ def write_integer_point(target: OtlpWriter, metric: MetricSnapshot, value: int, 
     target.message(1, point)
 
 def write_counter(target: OtlpWriter, metric: MetricSnapshot, data: CounterStorageSnapshot, temporality: int) -> None:
-    if metric.descriptor.kind != InstrumentKind.Counter:
+    if metric.descriptor.kind != InstrumentKind.Counter and metric.descriptor.kind != InstrumentKind.ObservableCounter:
         raise TelemetryError("OTLP counter data does not match the descriptor kind")
     sum_message: OtlpWriter = target.child(7)
     for point in data.points:
@@ -49,7 +49,7 @@ def write_counter(target: OtlpWriter, metric: MetricSnapshot, data: CounterStora
     target.message(7, sum_message)
 
 def write_updown(target: OtlpWriter, metric: MetricSnapshot, data: UpDownStorageSnapshot, temporality: int) -> None:
-    if metric.descriptor.kind != InstrumentKind.UpDownCounter:
+    if metric.descriptor.kind != InstrumentKind.UpDownCounter and metric.descriptor.kind != InstrumentKind.ObservableUpDownCounter:
         raise TelemetryError("OTLP up/down counter data does not match the descriptor kind")
     sum_message: OtlpWriter = target.child(7)
     for point in data.points:

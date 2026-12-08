@@ -152,11 +152,13 @@ def prometheus_family_name_with_unit(name: str, kind: InstrumentKind, unit: str)
     match kind:
         case InstrumentKind.Counter:
             type_suffix = "_total"
+        case InstrumentKind.ObservableCounter:
+            type_suffix = "_total"
         case InstrumentKind.UpDownCounter:
             pass
         case InstrumentKind.Histogram:
             pass
-        case InstrumentKind.ObservableGauge:
+        case _:
             pass
     core: str = without_ascii_suffix(base, type_suffix)
     translated_unit: str = prometheus_unit_name(unit)
@@ -243,11 +245,13 @@ def render_family_header(name: str, description: str, kind: InstrumentKind) -> s
     match kind:
         case InstrumentKind.Counter:
             metric_type = "counter"
+        case InstrumentKind.ObservableCounter:
+            metric_type = "counter"
         case InstrumentKind.UpDownCounter:
             metric_type = "gauge"
         case InstrumentKind.Histogram:
             metric_type = "histogram"
-        case InstrumentKind.ObservableGauge:
+        case _:
             metric_type = "gauge"
     result: str = ""
     if nox.strings.byte_len(description) > 0:
@@ -319,18 +323,12 @@ def render_metric(metric: MetricSnapshot) -> str:
     result: str = render_family_header(name, metric.descriptor.description, metric.descriptor.kind)
     match metric.data:
         case MetricData.Counter(snapshot):
-            match metric.descriptor.kind:
-                case InstrumentKind.Counter:
-                    pass
-                case _:
-                    raise TelemetryError("Prometheus metric descriptor and counter data disagree")
+            if metric.descriptor.kind != InstrumentKind.Counter and metric.descriptor.kind != InstrumentKind.ObservableCounter:
+                raise TelemetryError("Prometheus metric descriptor and counter data disagree")
             result += render_counter_points(name, snapshot)
         case MetricData.UpDownCounter(snapshot):
-            match metric.descriptor.kind:
-                case InstrumentKind.UpDownCounter:
-                    pass
-                case _:
-                    raise TelemetryError("Prometheus metric descriptor and up/down counter data disagree")
+            if metric.descriptor.kind != InstrumentKind.UpDownCounter and metric.descriptor.kind != InstrumentKind.ObservableUpDownCounter:
+                raise TelemetryError("Prometheus metric descriptor and up/down counter data disagree")
             result += render_updown_points(name, snapshot)
         case MetricData.Histogram(snapshot):
             match metric.descriptor.kind:

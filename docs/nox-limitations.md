@@ -617,6 +617,7 @@ failing probe distinguishes a compiler/runtime limitation from a Pulse defect.
 | Phase 9 — metric views | `NOX-TYPE-009` on 2.2.126 and 2.2.193 | Checker probe and separate histogram boundary local |
 | Phase 9 — delta readers | `NOX-TYPE-010` on 2.2.126 and 2.2.194 | Parser probe and distinct terminal export result arms |
 | Phase 9 — observable gauges | `NOX-ASYNC-003` on 2.2.126 | Two-backend callback lifecycle and late-result test |
+| Phase 9 — observable counters | Existing `NOX-ASYNC-003` ownership and deadline limits | Shared callback lifecycle, source epoch and delta reset tests |
 
 Future phases append a row or explicitly record “no new NOX limitation observed”
 with the exact capability and behavioral commands used for that conclusion.

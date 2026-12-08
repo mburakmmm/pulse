@@ -24,9 +24,26 @@ class GaugeCallback:
     def read(self, deadline_ns: int) -> GaugeObservation | None:
         return None
 
-class ObservableGauge:
+class SumObservation:
+    value: int
+    start_time_ns: int
+    attributes: dict[str, AttributeValue]
+
+    def __init__(self, value: int, start_time_ns: int, attributes: dict[str, AttributeValue]) -> None:
+        self.value = value
+        self.start_time_ns = start_time_ns
+        self.attributes = attributes
+
+class SumCallback:
+    def read(self, deadline_ns: int) -> SumObservation | None:
+        return None
+
+class ObservableInstrument:
     def close(self) -> None:
         return
+
+class ObservableGauge(ObservableInstrument):
+    pass
 
 class Meter:
     def create_counter(self, name: str, unit: str, description: str) -> Counter:
@@ -42,6 +59,12 @@ class Meter:
 
     def create_observable_gauge(self, name: str, unit: str, description: str, callback: GaugeCallback) -> ObservableGauge:
         return ObservableGauge()
+
+    def create_observable_counter(self, name: str, unit: str, description: str, callback: SumCallback) -> ObservableInstrument:
+        return ObservableInstrument()
+
+    def create_observable_up_down_counter(self, name: str, unit: str, description: str, callback: SumCallback) -> ObservableInstrument:
+        return ObservableInstrument()
 
 class MeterProvider:
     def get_meter(self, name: str, version: str | None, schema_url: str | None) -> Meter:

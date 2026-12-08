@@ -1,7 +1,7 @@
 import nox.os
 from nox.os import OsError
 from api.context import SpanContext, TelemetryContext, empty_context
-from api.metrics import Counter, GaugeCallback, GaugeObservation, Histogram, ObservableGauge, UpDownCounter
+from api.metrics import Counter, GaugeCallback, GaugeObservation, Histogram, ObservableGauge, SumCallback, SumObservation, UpDownCounter
 from api.tracing import SpanKind, SpanSnapshot
 from core.attributes import AttributeValue, snapshot_attributes
 from core.clock import SystemClock
@@ -29,6 +29,19 @@ class ExampleElapsed(GaugeCallback):
         if observed >= deadline_ns:
             return None
         return GaugeObservation(max(0, observed - self.started_ns) // 1000000, self.labels)
+
+class ExampleTotal(SumCallback):
+    source_start: int
+    labels: dict[str, AttributeValue]
+    value: int
+
+    def __init__(self, source_start: int, labels: dict[str, AttributeValue]) -> None:
+        self.source_start = source_start
+        self.labels = labels
+        self.value = 0
+
+    def read(self, deadline_ns: int) -> SumObservation | None:
+        return SumObservation(self.value, self.source_start, self.labels)
 
 def ended_snapshot(span: RecordingSpan) -> SpanSnapshot:
     snapshot: SpanSnapshot | None = span.take_snapshot()
@@ -74,12 +87,17 @@ def run_example() -> None:
     trace_exporter: OtlpHttpSpanExporter = OtlpHttpSpanExporter(trace_client, clock, 2)
     metric_exporter: OtlpHttpMetricExporter = OtlpHttpMetricExporter(metric_client, clock, resource, 8)
     tracer: RecordingTracer = new_recording_tracer_provider(attributes, default_record_limits(), resource).get_recording_tracer("pulse.collector.example", "0.2.0", None)
-    provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(attributes, default_metric_limits(), default_record_limits())
+    metric_epoch: int = clock.wall_time_ns()
+    provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(attributes, default_metric_limits(), default_record_limits(), start_time_ns=metric_epoch)
     meter: RecordingMeter = provider.get_recording_meter("pulse.collector.example", "0.2.0", None)
     operations: Counter = meter.create_counter("pulse.example.operations", "1", "Completed example operations")
     active: UpDownCounter = meter.create_up_down_counter("pulse.example.active", "1", "Active example operations")
     duration: Histogram = meter.create_histogram("pulse.example.duration", "ms", "Example operation duration")
     labels: dict[str, AttributeValue] = {"operation": AttributeValue.Text("collector-demo")}
+    observed_total: ExampleTotal = ExampleTotal(metric_epoch, labels)
+    observed_active: ExampleTotal = ExampleTotal(metric_epoch, labels)
+    meter.create_observable_counter("pulse.example.observed.operations", "1", "Operations completed by the example", observed_total)
+    meter.create_observable_up_down_counter("pulse.example.observed.active", "1", "Operations currently active in the example", observed_active)
 
     started: int = clock.monotonic_time_ns()
     elapsed: ObservableGauge = meter.create_observable_gauge("pulse.example.elapsed", "ms", "Time since the example operation started", ExampleElapsed(started, labels))
@@ -92,12 +110,15 @@ def run_example() -> None:
         child: RecordingSpan = tracer.start_recording_span("pulse.example.measure", TelemetryContext(root_context), SpanKind.Internal)
         try:
             active.add(1, labels)
+            observed_active.value += 1
             try:
                 operations.add(1, labels)
+                observed_total.value += 1
                 child.set_attribute("operation", AttributeValue.Text("collector-demo"))
                 child.add_event("operation.completed")
             finally:
                 active.add(-1, labels)
+                observed_active.value -= 1
         finally:
             child.end()
         child_snapshot = ended_snapshot(child)

@@ -138,7 +138,7 @@ rates and suffix ordering are translated into family names without changing
 recorded values. The application owns the listener and chooses its bind address.
 See `docs/prometheus.md`.
 
-## Observable gauge lifecycle
+## Observable instrument lifecycle
 
 An integer observable gauge has one callback and at most one point per
 collection. Each cumulative or delta collection polls independently and
@@ -161,7 +161,20 @@ blocks can still delay its caller until it returns, so the supported
 contract requires trusted, nonblocking callbacks. Recursive collection and
 provider close during callback execution fail immediately. Cancellation
 propagates and releases the collection guard. Other callback errors and
-missed deadlines increment `gauge_callback_failures`.
+missed deadlines increment the appropriate `gauge_callback_failures`
+or `sum_callback_failures` diagnostic.
+
+Observable counters and up/down counters each yield one absolute
+tally for a source and attribute set. Cumulative readers preserve the
+source's timestamp. Delta readers difference compatible samples within
+the same source epoch. A reset inside the next interval starts a new
+delta at the source's new timestamp. An observation with an older epoch
+and unavailable baseline establishes the next checkpoint. This covers
+sources that predate the reader and resets discovered late. A decrease
+within one monotonic source epoch or a backwards source timestamp
+fails delta preparation and preserves its previous checkpoint. The
+Prometheus renderer uses cumulative totals. OTLP/HTTP supports both
+temporalities.
 
 ## Concurrency status
 

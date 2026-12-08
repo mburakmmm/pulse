@@ -28,6 +28,11 @@ Status: The vendored schemas and Collector verification cover OTLP/HTTP traces a
 
 ## Selection notes
 
+- The pinned OpenTelemetry Metrics API lists the two asynchronous sum
+  instruments in the Meter creation surface. Pulse supports one signed
+  integer point per callback on its single-owner provider. Each sum
+  observation supplies the source epoch. [OpenTelemetry Metrics API](https://github.com/open-telemetry/opentelemetry-specification/blob/18c5c1706e346fec3bdb5e135a6e3a78f461e586/specification/metrics/api.md#meter)
+
 - Metric views implement a subset of the pinned SDK contract. Pulse supports
   exact instrument and meter names, the match-all instrument selector,
   attribute allowlists, explicit histogram bounds and drop aggregation.

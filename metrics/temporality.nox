@@ -6,7 +6,7 @@ from metrics.aggregator import MAX_INT, MIN_INT
 from metrics.counter_storage import CounterPointSnapshot, CounterStorageSnapshot
 from metrics.histogram import HistogramSnapshot
 from metrics.histogram_storage import HistogramPointSnapshot, HistogramStorageSnapshot
-from metrics.instruments import instrument_kind_code
+from metrics.instruments import InstrumentKind, instrument_kind_code
 from metrics.model import MetricCollection, MetricData, MetricSnapshot, MetricTemporality
 from metrics.provider import scope_key
 from metrics.series import canonical_series_key
@@ -95,7 +95,32 @@ def delta_histogram(current: HistogramStorageSnapshot, prior: HistogramStorageSn
             points.append(HistogramPointSnapshot(item.attributes, interval, item.overflow))
     return HistogramStorageSnapshot(points, current.dropped_attributes - prior.dropped_attributes, current.overflow_measurements - prior.overflow_measurements)
 
-def interval_metric(metric: MetricSnapshot, previous: MetricData, start: int, end: int) -> MetricSnapshot | None:
+def observable_series_key(data: MetricData) -> str:
+    match data:
+        case MetricData.Counter(counter):
+            return canonical_series_key(counter.points[0].attributes)
+        case MetricData.UpDownCounter(updown):
+            return canonical_series_key(updown.points[0].attributes)
+        case _:
+            raise TelemetryError("invalid observable sum data")
+
+def interval_metric(metric: MetricSnapshot, old_metric: MetricSnapshot | None, start: int, end: int) -> MetricSnapshot | None:
+    previous: MetricData = MetricData.Counter(CounterStorageSnapshot([], 0, 0))
+    if old_metric is not None:
+        previous = old_metric.data
+    kind: InstrumentKind = metric.descriptor.kind
+    if kind == InstrumentKind.ObservableCounter or kind == InstrumentKind.ObservableUpDownCounter:
+        same_source: bool = False
+        if old_metric is not None and observable_series_key(metric.data) == observable_series_key(previous):
+            if metric.start_time_ns < old_metric.start_time_ns:
+                raise TelemetryError("observable sum source timestamp moved backwards")
+            same_source = metric.start_time_ns == old_metric.start_time_ns
+        if not same_source:
+            # Only observations known to start inside this interval can
+            # be emitted without a prior value for this source.
+            if metric.start_time_ns >= start and metric.start_time_ns < end:
+                return metric
+            return None
     match metric.data:
         case MetricData.Counter(counter):
             prior_counter: CounterStorageSnapshot = CounterStorageSnapshot([], 0, 0)
@@ -132,13 +157,13 @@ def interval_metric(metric: MetricSnapshot, previous: MetricData, start: int, en
     return None
 
 def delta_collection(current: MetricCollection, prior: MetricCollection) -> MetricCollection:
-    previous: dict[str, MetricData] = {}
+    previous: dict[str, MetricSnapshot] = {}
     for metric in prior.metrics:
-        previous[metric_key(metric)] = metric.data
+        previous[metric_key(metric)] = metric
     metrics: list[MetricSnapshot] = []
     for sample in current.metrics:
         key: str = metric_key(sample)
-        baseline: MetricData = MetricData.Counter(CounterStorageSnapshot([], 0, 0))
+        baseline: MetricSnapshot | None = None
         if key in previous:
             baseline = previous[key]
         interval: MetricSnapshot | None = interval_metric(sample, baseline, prior.time_ns, current.time_ns)

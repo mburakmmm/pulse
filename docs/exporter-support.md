@@ -26,7 +26,7 @@ The HTTP adapter returns a response but never starts or configures a process-glo
 listener. Applications own bind exposure and server lifecycle.
 
 The typed OTLP request encoder supports protobuf traces, cumulative and
-delta sums and histograms, and observable integer gauge points. Its
+delta sums and histograms, including observable sums and integer Gauge points. Its
 constructor rejects logs, JSON and invalid byte
 limits. It exposes the validated `application/x-protobuf` media type.
 
@@ -91,7 +91,8 @@ their own wait and attempt limits.
 
 The [Collector example](../examples/otlp_collector.nox) exports one
 operation with a parent and child span, a counter, an active-operation
-sum, a latency histogram and an elapsed-time gauge. Set `PULSE_OTLP_ENDPOINT` to the Collector's
+sum, a latency histogram, an elapsed-time gauge and two observable sums.
+Set `PULSE_OTLP_ENDPOINT` to the Collector's
 base HTTP endpoint. The example opts into plain HTTP for the IPv4 loopback
 address and uses HTTPS for other destinations. Set
 `PULSE_OTLP_COMPRESSION=gzip` to enable compression for both signals. Set

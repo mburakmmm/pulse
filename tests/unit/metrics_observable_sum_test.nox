@@ -1,0 +1,102 @@
+import nox.strings
+import nox.test
+from api.metrics import Meter, ObservableInstrument, SumCallback, SumObservation
+from core.attributes import AttributeValue
+from core.clock import TestClock
+from core.errors import TelemetryError, export_succeeded
+from core.limits import default_attribute_limits, default_metric_limits, default_record_limits
+from exporters.memory import InMemoryMetricExporter
+from exporters.prometheus import render_metrics
+from metrics.model import MetricCollection, MetricData
+from metrics.provider import SingleOwnerMeterProvider
+from metrics.reader import CumulativeMetricReader, DeltaMetricReader
+
+class Source(SumCallback):
+    value: int
+    epoch: int
+
+    def __init__(self, value: int, epoch: int) -> None:
+        self.value = value
+        self.epoch = epoch
+
+    def read(self, deadline_ns: int) -> SumObservation | None:
+        return SumObservation(self.value, self.epoch, {"route": AttributeValue.Text("local"), "authorization": AttributeValue.Text("private-source")})
+
+def verify_totals(collection: MetricCollection, count: int, signed: int, counter_start: int, signed_start: int) -> None:
+    nox.test.assert_eq_int(len(collection.metrics), 2, "both instruments produce one series")
+    for metric in collection.metrics:
+        match metric.data:
+            case MetricData.Counter(counter):
+                nox.test.assert_eq_int(counter.points[0].total, count, "observable monotonic sum")
+                nox.test.assert_eq_int(metric.start_time_ns, counter_start, "monotonic sum start time")
+            case MetricData.UpDownCounter(updown):
+                nox.test.assert_eq_int(updown.points[0].total, signed, "observable signed sum")
+                nox.test.assert_eq_int(metric.start_time_ns, signed_start, "signed sum start time")
+            case _:
+                nox.test.assert_true(False, "unexpected recorded instrument")
+
+provider: SingleOwnerMeterProvider = SingleOwnerMeterProvider(default_attribute_limits(), default_metric_limits(), default_record_limits(), start_time_ns=100)
+meter: Meter = provider.get_meter("observable", None, None)
+count: Source = Source(22, 80)
+total: Source = Source(-9, 90)
+counter: ObservableInstrument = meter.create_observable_counter("completed", "1", "", count)
+balance: ObservableInstrument = meter.create_observable_up_down_counter("balance", "1", "", total)
+clock: TestClock = TestClock(110, 0)
+reader: CumulativeMetricReader = CumulativeMetricReader(clock)
+snapshot: MetricCollection = reader.collect(provider)
+verify_totals(snapshot, 22, -9, 80, 90)
+scrape: str = render_metrics(snapshot, 4096)
+nox.test.assert_true(nox.strings.contains(scrape, "completed_total{route=\"local\"} 22"), "Prometheus treats the monotonic observable as a counter")
+nox.test.assert_true(nox.strings.contains(scrape, "balance{route=\"local\"} -9"), "Prometheus accepts signed observable totals")
+nox.test.assert_true(not nox.strings.contains(scrape, "private-source"), "observable sums redact private attributes")
+
+delta: DeltaMetricReader = DeltaMetricReader(clock, provider)
+exporter: InMemoryMetricExporter = InMemoryMetricExporter(5)
+nox.test.assert_true(export_succeeded(delta.collect_and_export(exporter)), "sources that predate the reader baseline complete locally")
+nox.test.assert_eq_int(len(exporter.snapshot()), 0, "the first read avoids a delta for an interval that started before the provider")
+clock.wall_ns = 120
+count.value += 3
+total.value -= 4
+nox.test.assert_true(export_succeeded(delta.collect_and_export(exporter)), "deltas are available once the sources have a baseline")
+verify_totals(exporter.snapshot()[0], 3, -4, 110, 110)
+clock.wall_ns = 130
+count.value = 2
+count.epoch = 125
+total.value += 7
+nox.test.assert_true(export_succeeded(delta.collect_and_export(exporter)), "a source reset inside the interval carries its new epoch")
+verify_totals(exporter.snapshot()[1], 2, 7, 125, 120)
+verify_totals(reader.collect(provider), 2, -6, 125, 90)
+
+clock.wall_ns = 140
+count.value = 1
+decreased: bool = False
+try:
+    delta.collect_and_export(exporter)
+except TelemetryError:
+    decreased = True
+nox.test.assert_true(decreased, "a same-epoch monotonic decrease cannot advance the reader checkpoint")
+count.value = 4
+nox.test.assert_true(export_succeeded(delta.collect_and_export(exporter)), "recoverable bad data leaves the checkpoint unchanged")
+nox.test.assert_eq_int(exporter.snapshot()[2].start_time_ns, 130, "resume from the last successful interval")
+count.value = -1
+nox.test.assert_eq_int(len(reader.collect(provider).metrics), 1, "a negative monotonic observation is ignored without affecting other sources")
+total.epoch = 150
+nox.test.assert_eq_int(len(reader.collect(provider).metrics), 0, "invalid source epochs are ignored")
+nox.test.assert_eq_int(provider.diagnostics_snapshot().sum_callback_failures, 3, "invalid samples contribute to the separate sum diagnostic")
+clock.wall_ns = 150
+count.epoch = 135
+count.value = 2
+total.epoch = 90
+nox.test.assert_true(export_succeeded(delta.collect_and_export(exporter)), "a delayed reset establishes a baseline without an overlapping delta")
+nox.test.assert_eq_int(len(exporter.snapshot()), 3, "the late reset does not replay already covered time")
+clock.wall_ns = 160
+count.value = 5
+nox.test.assert_true(export_succeeded(delta.collect_and_export(exporter)), "the reader resumes from the new baseline")
+match exporter.snapshot()[3].metrics[0].data:
+    case MetricData.Counter(recovered):
+        nox.test.assert_eq_int(recovered.points[0].total, 3, "the new baseline excludes measurements made before the reset was observed")
+    case _:
+        nox.test.assert_true(False, "expected the recovered counter")
+counter.close()
+balance.close()
+provider.close()

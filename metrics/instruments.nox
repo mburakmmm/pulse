@@ -9,6 +9,8 @@ enum InstrumentKind:
     UpDownCounter
     Histogram
     ObservableGauge
+    ObservableCounter
+    ObservableUpDownCounter
 
 enum RegistrationResult:
     Existing(key: str)
@@ -54,6 +56,10 @@ def instrument_kind_code(kind: InstrumentKind) -> int:
             return 3
         case InstrumentKind.ObservableGauge:
             return 4
+        case InstrumentKind.ObservableCounter:
+            return 5
+        case InstrumentKind.ObservableUpDownCounter:
+            return 6
 
 class InstrumentDescriptor:
     name: str

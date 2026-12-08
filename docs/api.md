@@ -147,6 +147,20 @@ or call `provider.close()` to close the single-owner provider and all its
 gauges. Prometheus renders a gauge family and OTLP sends a timestamped
 Gauge point with the exact integer value.
 
+### Observable counters
+
+Implement `api.metrics.SumCallback.read(deadline_ns)` and register it
+with `meter.create_observable_counter(..., callback)` or
+`meter.create_observable_up_down_counter(..., callback)`. Return
+`SumObservation(value, start_time_ns, attributes)` with a signed 64-bit
+absolute total and the positive Unix nanosecond timestamp when that
+source started accumulating. Return `None` to skip this collection.
+The monotonic counter requires nonnegative, nondecreasing totals within
+one source epoch. The up/down counter accepts signed totals. Supply a new
+source timestamp after a reset. Closing the returned handle unregisters
+its callback. Both use the same single-owner callback lifecycle and
+cooperative deadline as observable gauges.
+
 ### Trace and OTLP exporters
 
 Trace snapshots use `exporters.interface.SpanExporter`. The SDK's one-shot

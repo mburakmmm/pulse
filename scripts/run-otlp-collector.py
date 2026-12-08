@@ -76,8 +76,13 @@ def verify_metrics(path: Path, temporality: str) -> None:
     metrics = collector_items(path, "resourceMetrics", "scopeMetrics", "metrics")
     by_name = {metric["name"]: metric for metric in metrics}
     expected_temporality = 1 if temporality == "delta" else 2
-    require(len(metrics) == 4, "Collector must receive exactly four metrics")
-    for name, monotonic, total in [("operations", True, 1), ("active", False, 0)]:
+    require(len(metrics) == 6, "Collector must receive exactly six metrics")
+    for name, monotonic, total in [
+        ("operations", True, 1),
+        ("active", False, 0),
+        ("observed.operations", True, 1),
+        ("observed.active", False, 0),
+    ]:
         metric = by_name[f"pulse.example.{name}"]
         require(metric["unit"] == "1", "metric count unit differs")
         aggregate = metric["sum"]

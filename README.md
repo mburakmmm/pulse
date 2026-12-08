@@ -33,6 +33,7 @@ Phase 9 covers metric views, independent readers and delta temporality.
 | SDK metric diagnostics | Separate provider-local counts for dropped attributes, overflow measurements and registration conflicts |
 | Metric readers | Independent cumulative and delta readers. Prometheus uses cumulative collections. |
 | ObservableGauge | Experimental signed integer point per collection on single-owner providers |
+| ObservableCounter and ObservableUpDownCounter | Experimental absolute totals with source timestamps on single-owner providers |
 | Cardinality and aggregation-memory bounds | Implemented with deterministic overflow routing |
 | Cumulative metric reader | Implemented with deterministic collection timestamps |
 | In-memory and console metric exporters | Experimental, bounded and tested on QBE + LLVM |

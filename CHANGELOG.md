@@ -6,6 +6,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Changed
 
+- Extend `InstrumentKind` with observable counter and up/down counter
+  variants. Their data continues to use the existing typed sum snapshots.
+
 - Extend the metric model with `InstrumentKind.ObservableGauge` and
   `MetricData.Gauge`. Update exhaustive matches over either enum to handle
   the new variant.
@@ -29,6 +32,9 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 - Reserve `otel.metric.overflow` for SDK-generated metric points.
 
 ### Added
+
+- Add single-owner observable counters and up/down counters with absolute
+  totals, explicit source epochs and independent delta checkpoints.
 
 - Add optional integer ObservableGauge callbacks to the single-owner meter
   provider with registration handles, cooperative deadlines, privacy

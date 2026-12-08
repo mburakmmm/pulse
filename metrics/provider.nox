@@ -1,7 +1,7 @@
 import nox.protobuf
 import nox.strings
 from nox.protobuf import Writer
-from api.metrics import Counter, GaugeCallback, Histogram, Meter, MeterProvider, NoopCounter, NoopHistogram, NoopMeter, NoopUpDownCounter, ObservableGauge, UpDownCounter
+from api.metrics import Counter, GaugeCallback, Histogram, Meter, MeterProvider, NoopCounter, NoopHistogram, NoopMeter, NoopUpDownCounter, ObservableGauge, ObservableInstrument, SumCallback, UpDownCounter
 from core.attributes import AttributeValue
 from core.clock import SystemClock
 from core.errors import TelemetryError
@@ -10,12 +10,12 @@ from core.scope import InstrumentationScope
 from metrics.aggregator import checked_add_int
 from metrics.cardinality import MetricBudget
 from metrics.collection_gate import MetricCollectionGate
-from metrics.counter_storage import CounterStorage, CounterStorageSnapshot
-from metrics.gauge import GaugePoint, GaugeRegistration
+from metrics.counter_storage import CounterPointSnapshot, CounterStorage, CounterStorageSnapshot
+from metrics.gauge import GaugePoint, ObservablePoint, ObservableRegistration
 from metrics.histogram_storage import HistogramStorage, HistogramStorageSnapshot
 from metrics.instruments import InstrumentDescriptor, InstrumentKind, InstrumentRegistry, RegistrationResult
 from metrics.model import MetricCollection, MetricData, MetricDescriptorSnapshot, MetricScopeSnapshot, MetricSnapshot, snapshot_descriptor, snapshot_scope
-from metrics.updown_storage import UpDownStorage, UpDownStorageSnapshot
+from metrics.updown_storage import UpDownPointSnapshot, UpDownStorage, UpDownStorageSnapshot
 from metrics.views import MetricView, MetricViewSet
 from runtime.diagnostics import MetricDiagnostics
 
@@ -106,7 +106,7 @@ class RecordingMeter(Meter):
     counter_storages: dict[str, CounterStorage]
     updown_storages: dict[str, UpDownStorage]
     histogram_storages: dict[str, HistogramStorage]
-    gauges: dict[str, GaugeRegistration]
+    observables: dict[str, ObservableRegistration]
 
     def __init__(self, scope: InstrumentationScope, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, budget: MetricBudget, gate: MetricCollectionGate | None = None, views: MetricViewSet | None = None) -> None:
         if gate is None:
@@ -126,7 +126,7 @@ class RecordingMeter(Meter):
         self.counter_storages = {}
         self.updown_storages = {}
         self.histogram_storages = {}
-        self.gauges = {}
+        self.observables = {}
 
     def create_counter(self, name: str, unit: str, description: str) -> Counter:
 
@@ -189,23 +189,32 @@ class RecordingMeter(Meter):
             self.gate.unlock()
 
     def create_observable_gauge(self, name: str, unit: str, description: str, callback: GaugeCallback) -> ObservableGauge:
+        return self._register_observable(name, unit, description, InstrumentKind.ObservableGauge, callback, None)
+
+    def create_observable_counter(self, name: str, unit: str, description: str, callback: SumCallback) -> ObservableInstrument:
+        return self._register_observable(name, unit, description, InstrumentKind.ObservableCounter, None, callback)
+
+    def create_observable_up_down_counter(self, name: str, unit: str, description: str, callback: SumCallback) -> ObservableInstrument:
+        return self._register_observable(name, unit, description, InstrumentKind.ObservableUpDownCounter, None, callback)
+
+    def _register_observable(self, name: str, unit: str, description: str, kind: InstrumentKind, gauge_callback: GaugeCallback | None, sum_callback: SumCallback | None) -> ObservableGauge:
         self.gate.acquire()
         try:
             if self.gate.wait_ms > 0:
-                raise TelemetryError("observable gauges require a single-owner meter provider")
-            descriptor: InstrumentDescriptor = InstrumentDescriptor(name, InstrumentKind.ObservableGauge, unit, description, self.metric_limits)
+                raise TelemetryError("observable instruments require a single-owner meter provider")
+            descriptor: InstrumentDescriptor = InstrumentDescriptor(name, kind, unit, description, self.metric_limits)
             key: str = descriptor.key()
-            if key in self.gauges and self.gauges[key].active():
-                raise TelemetryError("observable gauge already has an active callback")
+            if key in self.observables and self.observables[key].active():
+                raise TelemetryError("observable instrument already has an active callback")
             view: MetricView = self._views.resolve(descriptor, self.scope.name)
             if view.drop:
                 return ObservableGauge()
-            if key not in self.gauges and not self.budget.try_reserve(checked_add_int(self.attribute_limits.max_total_bytes, 64)):
-                raise TelemetryError("provider budget cannot reserve observable gauge")
-            gauge: GaugeRegistration = GaugeRegistration(callback, self.attribute_limits, view.attribute_keys, self.budget)
-            self.gauges[key] = gauge
+            if key not in self.observables and not self.budget.try_reserve(checked_add_int(self.attribute_limits.max_total_bytes, 64)):
+                raise TelemetryError("provider budget cannot reserve observable instrument")
+            registration: ObservableRegistration = ObservableRegistration(gauge_callback, sum_callback, self.attribute_limits, view.attribute_keys, self.budget)
+            self.observables[key] = registration
             self.commit_descriptor(descriptor)
-            return gauge
+            return registration
         finally:
             self.gate.unlock()
 
@@ -252,17 +261,30 @@ class RecordingMeter(Meter):
         finally:
             self.gate.unlock()
 
-class GaugePoll:
+class ObservablePoll:
     scope: MetricScopeSnapshot
     descriptor: MetricDescriptorSnapshot
-    gauge: GaugeRegistration
+    registration: ObservableRegistration
     index: int
 
-    def __init__(self, scope: MetricScopeSnapshot, descriptor: MetricDescriptorSnapshot, gauge: GaugeRegistration, index: int) -> None:
+    def __init__(self, scope: MetricScopeSnapshot, descriptor: MetricDescriptorSnapshot, registration: ObservableRegistration, index: int) -> None:
         self.scope = scope
         self.descriptor = descriptor
-        self.gauge = gauge
+        self.registration = registration
         self.index = index
+
+    def sample(self, deadline: int, time_ns: int) -> MetricSnapshot | None:
+        kind: InstrumentKind = self.descriptor.kind
+        item: ObservablePoint | None = self.registration.sample(deadline, time_ns, kind == InstrumentKind.ObservableCounter)
+        if item is None:
+            return None
+        if kind == InstrumentKind.ObservableCounter:
+            counter: CounterStorageSnapshot = CounterStorageSnapshot([CounterPointSnapshot(item.attributes, item.value, False)], 0, 0)
+            return MetricSnapshot(self.scope, self.descriptor, item.start_time_ns, time_ns, MetricData.Counter(counter))
+        if kind == InstrumentKind.ObservableUpDownCounter:
+            updown: UpDownStorageSnapshot = UpDownStorageSnapshot([UpDownPointSnapshot(item.attributes, item.value, False)], 0, 0)
+            return MetricSnapshot(self.scope, self.descriptor, item.start_time_ns, time_ns, MetricData.UpDownCounter(updown))
+        return MetricSnapshot(self.scope, self.descriptor, 0, time_ns, MetricData.Gauge(GaugePoint(item.value, item.attributes)))
 
 class SingleOwnerMeterProvider(MeterProvider):
     gate: MetricCollectionGate
@@ -274,7 +296,7 @@ class SingleOwnerMeterProvider(MeterProvider):
     meters: dict[str, RecordingMeter]
     _views: MetricViewSet
     _start_time_ns: int
-    _collecting_gauges: bool
+    _collecting_observables: bool
 
     def __init__(self, attribute_limits: AttributeLimits, metric_limits: MetricLimits, record_limits: RecordLimits, gate: MetricCollectionGate | None = None, max_scopes: int = 0, views: list[MetricView] | None = None, start_time_ns: int | None = None) -> None:
         started: int = 0
@@ -285,7 +307,7 @@ class SingleOwnerMeterProvider(MeterProvider):
         if started < 0:
             raise TelemetryError("metric provider start timestamp must be nonnegative")
         self._start_time_ns = started
-        self._collecting_gauges = False
+        self._collecting_observables = False
         if gate is None:
             self.gate = MetricCollectionGate(0)
         else:
@@ -337,10 +359,10 @@ class SingleOwnerMeterProvider(MeterProvider):
 
     def collection_snapshot(self, start_time_ns: int, time_ns: int) -> MetricCollection:
 
-        if self._collecting_gauges:
-            raise TelemetryError("cannot collect metrics from a gauge callback")
+        if self._collecting_observables:
+            raise TelemetryError("cannot collect metrics from an observable callback")
         metrics: list[MetricSnapshot] = []
-        polls: list[GaugePoll] = []
+        polls: list[ObservablePoll] = []
         self.gate.acquire()
         try:
             if start_time_ns < 0 or time_ns < start_time_ns:
@@ -366,16 +388,16 @@ class SingleOwnerMeterProvider(MeterProvider):
                             data = MetricData.UpDownCounter(meter.updown_storages[descriptor_key].snapshot())
                         case InstrumentKind.Histogram:
                             data = MetricData.Histogram(meter.histogram_storages[descriptor_key].snapshot())
-                        case InstrumentKind.ObservableGauge:
-                            gauge: GaugeRegistration = meter.gauges[descriptor_key]
-                            if gauge.active():
-                                polls.append(GaugePoll(snapshot_scope(meter.scope), snapshot_descriptor(descriptor), gauge, len(metrics)))
+                        case _:
+                            registration: ObservableRegistration = meter.observables[descriptor_key]
+                            if registration.active():
+                                polls.append(ObservablePoll(snapshot_scope(meter.scope), snapshot_descriptor(descriptor), registration, len(metrics)))
                             continue
                     metrics.append(MetricSnapshot(snapshot_scope(meter.scope), snapshot_descriptor(descriptor), start_time_ns, time_ns, data))
         finally:
             self.gate.unlock()
         if len(polls) > 0:
-            self._collecting_gauges = True
+            self._collecting_observables = True
             try:
                 deadline: int = checked_add_int(SystemClock().monotonic_time_ns(), 50000000)
                 complete: list[MetricSnapshot] = []
@@ -384,25 +406,25 @@ class SingleOwnerMeterProvider(MeterProvider):
                     while index < poll.index:
                         complete.append(metrics[index])
                         index += 1
-                    point: GaugePoint | None = poll.gauge.sample(deadline)
-                    if point is not None:
-                        complete.append(MetricSnapshot(poll.scope, poll.descriptor, 0, time_ns, MetricData.Gauge(point)))
+                    sample: MetricSnapshot | None = poll.sample(deadline, time_ns)
+                    if sample is not None:
+                        complete.append(sample)
                 while index < len(metrics):
                     complete.append(metrics[index])
                     index += 1
                 metrics = complete
             finally:
-                self._collecting_gauges = False
+                self._collecting_observables = False
         return MetricCollection(start_time_ns, time_ns, metrics)
 
     def close(self) -> None:
-        if self.gate.wait_ms > 0 or self._collecting_gauges:
+        if self.gate.wait_ms > 0 or self._collecting_observables:
             raise TelemetryError("metric provider cannot close in this context")
         self.gate.close_after_join()
         for key in self.meters:
             meter: RecordingMeter = self.meters[key]
-            for gauge_key in meter.gauges:
-                meter.gauges[gauge_key].close()
+            for gauge_key in meter.observables:
+                meter.observables[gauge_key].close()
         self.meters = {}
 
 class ConcurrentMeterProvider(SingleOwnerMeterProvider):

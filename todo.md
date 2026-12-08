@@ -483,7 +483,7 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 - [x] Kümülatif restart semantiği doğrulandı. Yeni sağlayıcı kendi başlangıcı ve yeni sayaç toplamıyla başlıyor.
 - [x] Kümülatif Prometheus ve OTLP okumaları aynı toplamları bağımsız toplama zamanlarıyla görüyor.
 - [x] ObservableGauge tek sahipli sağlayıcıda bir tamsayı noktası ve işbirlikçi callback süresiyle çalışıyor. LLVM ve QBE’de ayrı okuyucular, iptal, kapanış, gizlilik ve geç örnekler doğrulandı. [CI #62](https://github.com/mburakmmm/pulse/actions/runs/47670284983)
-- [ ] ObservableCounter/UpDownCounter spec gerekliyse ve güvenliyse.
+- [x] ObservableCounter ve ObservableUpDownCounter kaynak başlangıç zamanıyla tek sahipli sağlayıcıda çalışıyor. LLVM ve QBE’de kümülatif ve delta sonuçları, zamanında ve geç fark edilen sıfırlamalar ve gizlilik doğrulandı.
 - [ ] Exemplars yalnız gerçek sampled context, bounded reservoir ve privacy policy ile.
 - [ ] Uygulanmayan advanced feature'ları açıkça `unsupported` işaretle.
 
