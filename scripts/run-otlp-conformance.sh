@@ -58,9 +58,10 @@ for backend in llvm qbe; do
   PULSE_OTLP_OUTPUT="$stage/$backend-metrics.pb" "$stage/metrics-$backend"
   "$protoc_bin" --proto_path="$schema" --decode="$metrics_request" "$metrics_source" <"$stage/$backend-metrics.pb" >"$stage/$backend-metrics.textproto"
   diff -u fixtures/otlp/metrics.textproto "$stage/$backend-metrics.textproto"
+  cmp "$stage/metrics.pb" "$stage/$backend-metrics.pb"
   "$protoc_bin" --proto_path="$schema" --decode="$metrics_request" "$metrics_source" <"$stage/$backend-metrics.pb.edge" >"$stage/$backend-edge.textproto"
   diff -u fixtures/otlp/pulse-metrics-edge.textproto "$stage/$backend-edge.textproto"
 done
 cmp "$stage/llvm-metrics.pb" "$stage/qbe-metrics.pb"
 cmp "$stage/llvm-metrics.pb.edge" "$stage/qbe-metrics.pb.edge"
-printf 'pulse OTLP metrics encoder: LLVM=pass QBE=pass independent-decode=pass backend-bytes=match\n'
+printf 'pulse OTLP metrics encoder: LLVM=pass QBE=pass independent-decode=pass exact-fixture-bytes=pass backend-bytes=match\n'

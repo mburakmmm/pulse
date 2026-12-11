@@ -1,19 +1,19 @@
 # NOX compatibility audit
 
-The current compiler pin is NOX 2.2.126. See the
-[pin migration evidence](#pin-migration--nox-22126) for local verification and
+The current compiler pin is NOX 2.9.0. See the
+[pin migration evidence](#pin-migration--nox-290) for local verification and
 the [platform matrix](platform-support.md) for remote evidence.
 
 ## Selected baseline
 
 | Item | Value | Evidence |
 |---|---|---|
-| Published NOX release | `2.2.126` | Official `v2.2.126` release |
-| Exact source commit | `2dae3dc90efb98608c61061fe3f5c51f66638176` | Release tag and compiler build identity |
+| Published NOX release | `2.9.0` | Official `v2.9.0` release |
+| Exact source commit | `cb2ce843d2161ad12b8f2fc0193de20fbdeaebca` | Release tag and compiler build identity |
 | Compiler build identity | same commit | `noxc version --build-info` |
-| Audited compiler SHA-256 | `a777a91e4c29be6909688df51ea97bb97e7d95ba79a42f7460b9d8f41f8deb90` | Official macOS ARM64 release binary |
+| Audited compiler SHA-256 | `502905ef3340154eb65ef685b84f784a853d5135e0693a5a554ae5ccdb6f26a1` | Official macOS ARM64 release binary |
 | Compiler toolchain | Zig `0.16.0`, `aarch64-macos`, `ReleaseFast` | build-info output |
-| Test installation | Isolated, checksum-verified release archives locally and in CI | System installation untouched |
+| Test installation | Isolated, checksum-verified release archives locally and in CI | Installed macOS ARM64 binary matches the official archive |
 | Profile | `hosted` | Required for clock, network, filesystem and secure entropy |
 | Locally tested backends | LLVM and QBE | 10-file smoke suite plus capability audits |
 | CI targets | macOS ARM64, Linux x64, Linux ARM64, Windows x64 | See platform matrix for the tested revision |
@@ -57,8 +57,8 @@ the [platform matrix](platform-support.md) for remote evidence.
   and contexts are passed explicitly.
 - TaskLocal values are not inherited by spawned tasks. Parent context handoff is
   explicit even though the old teardown leak is fixed.
-- Default hosted fiber stacks are 192 KiB. Protobuf and propagation parsers
-  are iterative and bounded.
+- NOX 2.3.0 introduced growable fiber stacks on Unix and an 8 MiB hosted
+  stack on Windows. Pulse still bounds parsing depth, input size and allocation.
 - The optional float, imported enum iteration and pass-only formatter regressions
   pass on 2.2.70. The limitation register retains the original reproducers.
 - Redirected `nox.terminal.write_raw()` has an exact-byte regression on the core
@@ -332,6 +332,30 @@ corrections reflect behavior that predates the current Pulse pin.
 | Upstream `divergence_pool_run.nox` and `mn_shared_list.nox` | Both backends passed on both pins. The shared-list output matches the upstream golden with four configured workers. |
 
 At the time of this audit the four-platform CI matrix used 2.2.70.
+
+## Pin migration — NOX 2.9.0
+
+The macOS ARM64 installation reports `2.9.0`, commit `cb2ce843d2161ad12b8f2fc0193de20fbdeaebca`
+and Zig `0.16.0`. Its binary SHA-256 matches the independently downloaded,
+checksum-verified [official archive](https://github.com/mburakmmm/nox-lang/releases/tag/v2.9.0).
+The [exact tag comparison](https://github.com/mburakmmm/nox-lang/compare/v2.2.126...v2.9.0)
+covers the release history summarized below.
+
+| Source range | Pulse-relevant changes |
+|---|---|
+| 2.2.127–2.2.225 | NOX code generator, module loader and CLI progressively replaced the Zig compiler. The published compiler switched to the NOX driver in 2.2.216. The range also improved fiber wakeups, binary string handling and JSON depth diagnostics. |
+| 2.3.0–2.4.1 | Growable Unix fiber stacks and larger Windows stacks. The compiler source moved entirely to NOX while the runtime remains Zig. |
+| 2.5.0–2.8.0 | Module constants, generic loader fidelity and re-exports improved. Compiler builds moved to `build.nox`. CI can read structured identity with `noxc version --json`. |
+| 2.8.1 | Direct async call await, optional ternaries, imported protocol defaults, optional assignment narrowing, enum defaults and enum alternatives. Packed fixed-width protobuf helpers are available. |
+| 2.8.2–2.8.5 | Streaming HTTP gained `connect_ip`, `ca_file` and repeated-header preservation. Cooperative task timeouts, process handles and filesystem helpers landed. Follow-up releases repaired Linux x64 QBE bootstrap and Windows release tooling. |
+| 2.9.0 | Public pool sizing and `nox.atomic.Event` provide tools for future workers. HTTP multicore configuration changed, and HTTP/3 peer addresses require OpenSSL 4.0 or newer. Pulse continues using its existing worker ownership and explicit context handoff. |
+
+The framework probes build and execute on LLVM and QBE. The HTTP audit
+verifies an explicit IP override while preserving the HTTP authority and
+tests real same-name duplicate `Retry-After` headers over the wire. The
+metric encoder uses `Writer.packed_fixed64` and `Writer.packed_doubles`
+with the same serialized-byte budget. The package probe exercises a
+dependency alias and lockfile on both backends.
 
 ## Pin migration — NOX 2.2.126
 
@@ -761,6 +785,19 @@ timestamp. This check runs with both cumulative and delta metric readers.
 passed all ten jobs for `154af13a338493d4eac9d3ac788c8ca2d4a7fc3e`.
 The four-platform core matrix, type capability audit, Prometheus gate
 and Linux x64 Collector gate passed.
+
+## Observable counters
+
+With pinned NOX 2.2.126 on macOS ARM64, LLVM and QBE passed both
+observable sum tests. They cover signed and monotonic totals, absolute
+source timestamps, delta checkpoints, timely and delayed resets, invalid
+input and attribute redaction. The existing gauge lifecycle tests passed
+through the shared callback path.
+
+Collector 0.166.0 verified both observable OTLP Sum points, including
+monotonicity, value, source timestamp ordering and aggregation temporality,
+for LLVM and QBE. The conformance run exercises cumulative identity, gzip
+cumulative and gzip delta export.
 
 ## Remaining audit work
 

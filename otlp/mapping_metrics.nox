@@ -71,14 +71,11 @@ def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot, temporali
             raise TelemetryError("OTLP histogram sum disagrees with a nonnegative minimum")
         target.double(5, data.sum)
 
-    # Protobuf accepts unpacked fixed-width repeated fields. The pinned Writer
-    # provides packed varints and scalar fixed-width field methods.
     remaining: int = data.count
     for bucket_count in data.bucket_counts:
         if bucket_count < 0 or bucket_count > remaining:
             raise TelemetryError("OTLP histogram bucket counts do not add up to count")
         remaining -= bucket_count
-        target.fixed64(6, bucket_count)
     if remaining != 0:
         raise TelemetryError("OTLP histogram bucket counts do not add up to count")
     previous: float = 0.0
@@ -86,9 +83,10 @@ def write_histogram_point(target: OtlpWriter, data: HistogramSnapshot, temporali
     for boundary in data.boundaries:
         if not is_finite(boundary) or has_previous and boundary <= previous:
             raise TelemetryError("OTLP histogram boundaries must be finite and increasing")
-        target.double(7, boundary)
         previous = boundary
         has_previous = True
+    target.packed_fixed64(6, data.bucket_counts)
+    target.packed_doubles(7, data.boundaries)
 
 def write_histogram(target: OtlpWriter, metric: MetricSnapshot, data: HistogramStorageSnapshot, temporality: int) -> None:
     if metric.descriptor.kind != InstrumentKind.Histogram:

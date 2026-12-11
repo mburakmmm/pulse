@@ -1,7 +1,7 @@
 # Pulse
 
 [![CI](https://github.com/mburakmmm/pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/mburakmmm/pulse/actions/workflows/ci.yml)
-[![NOX](https://img.shields.io/badge/NOX-2.2.126-6f42c1)](https://github.com/mburakmmm/nox-lang/releases/tag/v2.2.126)
+[![NOX](https://img.shields.io/badge/NOX-2.9.0-6f42c1)](https://github.com/mburakmmm/nox-lang/releases/tag/v2.9.0)
 [![Status](https://img.shields.io/badge/status-experimental-orange)](#project-status)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -66,9 +66,9 @@ known NOX constraints are tracked in
 ## Quick start
 
 Pulse currently targets the checksum-verified
-[`noxc 2.2.126`](https://github.com/mburakmmm/nox-lang/releases/tag/v2.2.126)
+[`noxc 2.9.0`](https://github.com/mburakmmm/nox-lang/releases/tag/v2.9.0)
 release at source commit
-[`2dae3dc`](https://github.com/mburakmmm/nox-lang/commit/2dae3dc90efb98608c61061fe3f5c51f66638176).
+[`cb2ce84`](https://github.com/mburakmmm/nox-lang/commit/cb2ce843d2161ad12b8f2fc0193de20fbdeaebca).
 
 ```sh
 git clone https://github.com/mburakmmm/pulse.git
@@ -119,7 +119,7 @@ security, golden, stress, example and downstream package-import gates. See
 [`docs/platform-support.md`](docs/platform-support.md) for the precise support
 policy.
 
-Run the complete local gate with the pinned `noxc 2.2.126` on `PATH`:
+Run the complete local gate with the pinned `noxc 2.9.0` on `PATH`:
 
 ```sh
 bash scripts/run-ci-core.sh

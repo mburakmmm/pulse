@@ -131,6 +131,12 @@ otlp_slow_error: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url
 expect_otlp_failure(otlp_slow_error.send(trace_request, 1000), ErrorKind.Unavailable, "slow HTTP error body")
 otlp_throttled: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-throttled", otlp_transport, 65536, 1000, True)
 nox.test.assert_eq_int(export_retry_after_ms(otlp_throttled.send(trace_request, 1000)), 2000, "real streaming response preserves Retry-After")
+otlp_duplicate_retry: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", base_url + "/otlp-duplicate-retry", otlp_transport, 65536, 1000, True)
+nox.test.assert_eq_int(export_retry_after_ms(otlp_duplicate_retry.send(trace_request, 1000)), 9223372036854775807, "same-name Retry-After duplicates suppress bounded retries")
+pinned_transport: NoxOtlpHttpTransport = NoxOtlpHttpTransport(connect_ip="127.0.0.1")
+pinned_url: str = base_url.replace("127.0.0.1", "pulse-collector.invalid") + "/otlp-pinned-address"
+otlp_pinned: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, "", pinned_url, pinned_transport, 65536, 1000, True)
+nox.test.assert_true(export_succeeded(otlp_pinned.send(trace_request, 1000)), "connect_ip bypasses DNS while preserving the HTTP authority")
 nox.test.assert_true(export_succeeded(otlp_traces.send(trace_request, 1000)), "a subsequent stream succeeds after early closes")
 
 otlp_tls: OtlpHttpClient = OtlpHttpClient(OtlpSignal.Traces, self_signed_url, None, otlp_transport, 65536, 1000)

@@ -29,11 +29,20 @@ protocol OtlpHttpTransport:
 
 class NoxOtlpHttpTransport:
     max_response_bytes: int
+    _connect_ip: str
 
-    def __init__(self, max_response_bytes: int = 65536) -> None:
+    def __init__(self, max_response_bytes: int = 65536, connect_ip: str = "") -> None:
         if max_response_bytes <= 0 or max_response_bytes > MAX_RESPONSE_BYTES:
             raise TelemetryError("invalid OTLP response byte limit")
+        if connect_ip != "":
+            try:
+                address: IpAddress = nox.ip.parse(connect_ip)
+                if address.text() != connect_ip:
+                    raise TelemetryError("OTLP connect_ip requires a canonical IP literal")
+            except IpError:
+                raise TelemetryError("OTLP connect_ip requires a canonical IP literal")
         self.max_response_bytes = max_response_bytes
+        self._connect_ip = connect_ip
 
     def post(self, endpoint: str, payload: str, headers: dict[str, str], timeout_ms: int) -> HttpResponse:
         if timeout_ms < 2 or timeout_ms > 2147483647:
@@ -43,7 +52,7 @@ class NoxOtlpHttpTransport:
         operation_ms: int = timeout_ms // 2
         last_read_start_ns: int = (timeout_ms - operation_ms) * 1000000
         started: int = nox.time.monotonic_ns()
-        response: HttpStream = nox.http.stream("POST", endpoint, headers, payload, operation_ms)
+        response: HttpStream = nox.http.stream("POST", endpoint, headers, payload, operation_ms, connect_ip=self._connect_ip)
         try:
             if not export_succeeded(classify_response_head(response.status, response.headers)):
                 return HttpResponse(response.status, "", response.headers)

@@ -6,6 +6,11 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Changed
 
+- Pin NOX 2.9.0 at its release commit for all four CI targets. Exercise
+  direct async await, optional flow and protocol defaults on QBE and LLVM.
+- Encode OTLP histogram counts and bounds as packed protobuf fields with
+  exact serialized-byte budgeting.
+
 - Extend `InstrumentKind` with observable counter and up/down counter
   variants. Their data continues to use the existing typed sum snapshots.
 
@@ -28,11 +33,15 @@ All notable changes to Pulse will be recorded here. The project is pre-release a
 
 ### Fixed
 
+- Suppress early OTLP retries when the receiver repeats the same
+  `Retry-After` header name.
 - Normalize signed zero in scalar and array metric series keys.
 - Reserve `otel.metric.overflow` for SDK-generated metric points.
 
 ### Added
 
+- Support an explicit canonical IP address for the built-in OTLP streaming
+  transport while preserving the endpoint authority.
 - Add single-owner observable counters and up/down counters with absolute
   totals, explicit source epochs and independent delta checkpoints.
 

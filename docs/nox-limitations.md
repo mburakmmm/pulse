@@ -1,11 +1,11 @@
 # NOX limitations relevant to Pulse
 
 - Status: Active compatibility register
-- Pulse baseline and latest published release audited: NOX `2.2.126` on 2026-11-30, source commit `2dae3dc90efb98608c61061fe3f5c51f66638176`
+- Pulse baseline and latest published release audited: NOX `2.9.0` on 2026-12-11, source commit `cb2ce843d2161ad12b8f2fc0193de20fbdeaebca`
 - Compiler build identity: `noxc version --build-info` reports the same commit
-- Audited macOS ARM64 binary SHA-256: `a777a91e4c29be6909688df51ea97bb97e7d95ba79a42f7460b9d8f41f8deb90`
+- Audited macOS ARM64 binary SHA-256: `502905ef3340154eb65ef685b84f784a853d5135e0693a5a554ae5ccdb6f26a1`
 
-See the [2.2.126 migration evidence](compatibility.md#pin-migration--nox-22126)
+See the [2.9.0 migration evidence](compatibility.md#pin-migration--nox-290)
 and the [2.2.70 pin migration](nox-upgrade-analysis-2.2.70.md). Entries retain
 the original reproducers and identify any behavior specific to the CI pin.
 
@@ -27,12 +27,13 @@ and check the executable's source commit.
 - `CLOSED`: the defect or capability gap is resolved upstream. An entry states
   separately whether Pulse's compiler pin includes the fix.
 
-## Upstream triage for 2.2.126
+## Upstream triage for 2.9.0
 
-The three tracked defects rechecked for this migration are closed on the new
-pin. Positive CI probes cover `NOX-TYPE-004`, `NOX-TYPE-002` and
-`NOX-STR-002`. The HTTP `serve` return order and TaskLocal behavior remain
-design boundaries.
+LLVM and QBE framework probes cover the six async and type fixes from
+[2.8.1](https://github.com/mburakmmm/nox-lang/commit/fcb79768).
+The protobuf fixture and HTTP loopback audits cover the three OTLP gaps
+listed below. Object identity, cooperative callback deadlines, explicit
+TaskLocal handoff and HTTP handler quiescence still have design constraints.
 
 ## Regressions re-evaluated on the current pin
 
@@ -188,7 +189,9 @@ design boundaries.
 
 ### NOX-CAP-PROTOBUF-002 — No packed fixed-width Writer helpers
 
-- Status: `DESIGN-LIMIT` in Pulse's NOX `2.2.126` pin. The same checker
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The metric writer uses packed fixed-width bucket counts and explicit bounds. The conformance gate compares directly with the canonical protoc fixture.
+- Historical status: `DESIGN-LIMIT` in Pulse's NOX `2.2.126` pin. The same checker
   errors and method inventory were reproduced on the locally installed
   NOX `2.2.167` (macOS ARM64, commit `e2f43124670de9b9031c29b442d2fc0f446d57f9`).
 - Evidence: The installed public `nox/protobuf.nox` exposes `packed_varints`
@@ -305,7 +308,9 @@ design boundaries.
 
 ### NOX-ASYNC-002 — Direct await of an async method call requires a Task
 
-- Status: `DESIGN-LIMIT` on NOX 2.2.126. The
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The direct async method fixture prints `7` on both backends. NOX lowers direct await to spawn and await.
+- Historical status: `DESIGN-LIMIT` on NOX 2.2.126. The
   `fixtures/capability/direct_await_async_method.nox.txt` probe fails
   `noxc check` with `TypeMismatch`. The same probe checks after replacing
   `await worker.stop()` with `await (spawn worker.stop())`.
@@ -322,7 +327,9 @@ design boundaries.
 
 ### NOX-TYPE-005 — Conditional expressions reject optional branch types
 
-- Status: `DESIGN-LIMIT`, reproduced on NOX 2.2.126. The checker reports
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The optional ternary fixture prints `1` on both backends.
+- Historical status: `DESIGN-LIMIT` , reproduced on NOX 2.2.126. The checker reports
   `TypeMismatch` when both branches of a conditional expression have type
   `int | None`. An optional sampler delegate has the same restriction.
 - Reproducer: copy `fixtures/capability/optional_ternary.nox.txt` to a
@@ -332,7 +339,9 @@ design boundaries.
 
 ### NOX-TYPE-006 — An omitted optional protocol argument fails inference
 
-- Status: `OPEN-UPSTREAM`, reproduced on NOX 2.2.126. A caller importing
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The two-module factory and caller compile and print `7` when the protocol argument is omitted.
+- Historical status: `OPEN-UPSTREAM` , reproduced on NOX 2.2.126. A caller importing
   a function with a defaulted `Policy | None` parameter gets
   `TypeMismatch` if that argument is omitted. The diagnostic reports an
   uninferred type parameter named `Policy`.
@@ -356,7 +365,9 @@ design boundaries.
 
 ### NOX-TYPE-008 — Enum variants are unavailable as parameter defaults
 
-- Status: `DESIGN-LIMIT`, reproduced on NOX `2.2.126` and `2.2.183`.
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The enum and optional control flow probe omits the enum argument and prints `2`.
+- Historical status: `DESIGN-LIMIT` , reproduced on NOX `2.2.126` and `2.2.183`.
 - Reproducer: `noxc check` rejects the default in this declaration with
   `TypeMismatch` and lists the allowed literal defaults.
 
@@ -372,7 +383,9 @@ design boundaries.
 
 ### NOX-TYPE-009 — Conditional assignment keeps the declared optional type
 
-- Status: `DESIGN-LIMIT`, reproduced with `noxc check` on NOX
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The enum and optional control flow probe assigns a default list and checks the narrowed type.
+- Historical status: `DESIGN-LIMIT` , reproduced with `noxc check` on NOX
   `2.2.126` and `2.2.193`. Both report `TypeMismatch` at the call to
   `use` below.
 
@@ -384,13 +397,14 @@ design boundaries.
           items = []
       return use(items)
   ```
-
 - Pulse assigns the configured or default boundaries into a separate
   non-optional local before constructing histogram storage.
 
 ### NOX-TYPE-010 — Match alternatives separated by a pipe fail to parse
 
-- Status: `DESIGN-LIMIT`, reproduced with `noxc check` on NOX
+- Status: `CLOSED` in NOX 2.8.1, exercised on 2.9.0.
+- Current evidence: The enum and optional control flow probe executes a shared arm for two enum alternatives.
+- Historical status: `DESIGN-LIMIT` , reproduced with `noxc check` on NOX
   `2.2.126` and `2.2.194`. Both report `unexpected '|' (expected ':')`.
 
   ```nox
@@ -402,7 +416,6 @@ design boundaries.
           case Outcome.Success | Outcome.Rejected:
               return True
   ```
-
 - Pulse uses distinct arms for success and partial success when committing
   the checkpoint.
 
@@ -521,7 +534,9 @@ design boundaries.
 
 ### NOX-HTTP-006 — HTTP response header dictionaries lose repeated identical names
 
-- Status: `DESIGN-LIMIT` on Pulse's NOX `2.2.126` pin.
+- Status: `CLOSED` in NOX 2.8.2, exercised on 2.9.0.
+- Current evidence: The real loopback server sends two same-name fields. NOX joins them with LF, and Pulse suppresses automatic retry for the ambiguous hint.
+- Historical status: `DESIGN-LIMIT` on Pulse's NOX `2.2.126` pin.
 - Source evidence: `runtime/stdlib_shims/http_stream.zig` stores each
   response field in a dictionary keyed by its original name. Repeated
   fields with the same name and casing become a single dictionary entry.
@@ -531,7 +546,9 @@ design boundaries.
 
 ### NOX-HTTP-007 — Streaming HTTP has no destination IP pin
 
-- Status: `DESIGN-LIMIT` on Pulse's NOX `2.2.126` pin and the installed
+- Status: `CLOSED` in NOX 2.8.2, exercised on 2.9.0.
+- Current evidence: The public streaming API supports `connect_ip`. The Pulse loopback probe reaches a canonical IP while preserving the original HTTP authority.
+- Historical status: `DESIGN-LIMIT` on Pulse's NOX `2.2.126` pin and the installed
   NOX `2.2.183` at `df89fe2665cb2f1357a23b6b0e45303519d54503`.
 - Evidence: the public `nox.http.request` exposes `connect_ip`.
   Passing that named argument to `nox.http.stream` reports
@@ -570,6 +587,15 @@ design boundaries.
 - Pulse behavior: any future OTLP/gRPC exporter owns its connection lifecycle,
   bounds concurrent connections and uses server-enforced deadlines; it must not
   imply a client-side read deadline that the runtime does not provide.
+
+## New public APIs reserved for later audits
+
+NOX 2.8.2 `with_timeout` requests cooperative cancellation. A synchronous
+observable callback still owns its call stack and must return within its
+budget. NOX 2.9.0 `nox.atomic.Event` and pool sizing do not change Pulse's
+existing worker lifecycle. HTTP/3 peer addresses depend on OpenSSL 4.0,
+and Pulse's OTLP transport continues to use OTLP/HTTP without an HTTP/3
+support claim.
 
 ## Pulse-only audit work
 

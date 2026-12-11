@@ -92,6 +92,9 @@ def retry_after_ms(headers: dict[str, str], now_ms: int) -> int | None:
             header = headers[name]
     if header is None:
         return None
+    # NOX joins repeated streaming header values with LF.
+    if "\n" in header:
+        return MAX_DELAY_MS
     size: int = nox.strings.byte_len(header)
     if size > 128:
         return MAX_DELAY_MS

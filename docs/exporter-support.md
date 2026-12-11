@@ -49,8 +49,11 @@ HTTPS uses NOX certificate verification. Plain HTTP requires explicit
 opt-in, and a redirect is a permanent export failure. For externally
 selected destinations, the optional `endpoint_allowlist` compares the
 complete selected URL against trusted entries that use canonical IP
-literals. Applications own DNS and network egress policy for configured
-hostnames. See the [endpoint trust policy](security.md#otlp-endpoint-and-dns-policy).
+literals. For a trusted hostname, `NoxOtlpHttpTransport(connect_ip="192.0.2.1")`
+can dial a configured canonical IP while retaining the endpoint's authority and
+normal HTTPS verification. Use one transport configuration per destination.
+Applications own their DNS and egress policy. See the
+[endpoint trust policy](security.md#otlp-endpoint-and-dns-policy).
 
 The client uses the smaller of the configured timeout and caller budget.
 The NOX stream reserves half this budget per operation. Pulse checks the
@@ -66,7 +69,7 @@ HTTP 429, 502, 503 and 504 are retryable. `Retry-After` accepts delay
 seconds and HTTP dates, including the RFC 850 and asctime forms. The
 batch processor waits for the greater of the receiver delay and local
 backoff, within the retry, flush and shutdown budgets. Oversized or
-visibly repeated hints suppress retries within those budgets. Malformed
+repeated hints suppress retries within those budgets. Malformed
 values use local backoff. Partial success reports the rejected count
 and omits server text.
 

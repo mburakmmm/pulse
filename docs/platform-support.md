@@ -6,6 +6,9 @@ compiler and both required backends.
 
 ## Matrix evidence
 
+The workflow now selects NOX 2.9.0. The table below describes the last
+recorded four-platform baseline on NOX 2.2.126.
+
 NOX 2.2.126 passed all nine jobs in
 [CI run #27](https://github.com/mburakmmm/pulse/actions/runs/46459120337)
 on commit `228b96d171f2f660ce532db76f262015b1b78a9a`. The core jobs include

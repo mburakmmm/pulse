@@ -813,6 +813,13 @@ Commit/tag:
 - [x] NUL karşılaştırması 2.2.77 kaynak düzeltmesine bağlandı ve 2.2.107 üzerinde kapalı olarak doğrulandı. 2.2.70 CI pini için önlem korunuyor.
 - [x] Hosted QBE zamanlayıcısı, worker girişine göre modül durumu ve devam eden tasarım sınırları [limitasyon kaydında](docs/nox-limitations.md) güncellendi.
 
+#### NOX 2.9.0 entegrasyonu — 2026-12-11
+
+- [x] Resmî 2.9.0 arşivini, kurulu ikilinin checksum eşitliğini ve dört CI hedefinin sürüm varlıklarını doğrula.
+- [x] Ara sürümleri incele ve kapatılan NOX maddelerini tekrarlanabilir LLVM/QBE testleriyle [limitasyon kaydına](docs/nox-limitations.md) işle.
+- [x] Paketli OTLP histogram alanlarını, yinelenen `Retry-After` korumasını ve isteğe bağlı akış hedefi IP sabitlemesini entegre et.
+- [ ] 2.9.0 pinli dört platform CI sonucunu [platform matrisine](docs/platform-support.md) ekle.
+
 #### NOX 2.2.126 entegrasyonu — 2026-11-30
 
 - [x] Yeni sürüm ve kaynak SHA'sı sabitlendi. macOS ARM64 arşivi sağlama toplamıyla doğrulandı.

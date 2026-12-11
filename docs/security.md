@@ -46,7 +46,10 @@ The literal-only allowlist keeps DNS names out of externally selected
 destinations. With a trusted hostname, NOX resolves DNS during stream
 opening. The deploying application owns the DNS trust boundary and
 network egress policy for that mode. A fully trusted injected transport
-also owns its connection routing.
+also owns its connection routing. An application can configure a canonical
+`connect_ip` on the built-in transport to dial a trusted address and preserve
+hostname-based HTTP authority and NOX TLS certificate checks. Treat that
+address as trusted configuration and bind the transport to one destination.
 
 Redirects fail permanently. An existing client's endpoint is bound at
 construction. Create a new client to change the endpoint or credentials.

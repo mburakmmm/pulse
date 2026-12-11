@@ -66,6 +66,20 @@ class CapabilityHandler(BaseHTTPRequestHandler):
             self._read_body()
             self._send(429, b"", {"Retry-After": "2"})
             return
+        if self.path == "/otlp-duplicate-retry":
+            self._read_body()
+            self.send_response(429)
+            self.send_header("Retry-After", "1")
+            self.send_header("Retry-After", "2")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/otlp-pinned-address":
+            self._read_body()
+            expected_host = f"pulse-collector.invalid:{self.server.server_port}"
+            status = 200 if self.headers.get("Host") == expected_host else 400
+            self._send(status, b"", {"Content-Type": "application/x-protobuf"})
+            return
         if self.path == "/otlp-fragmented":
             self._otlp_stream(200, 9, ((b"\x12\x02\x00\xff\x0a\x03", 0), (b"\x08\x80", 0.03), (b"\x01", 0.03)))
             return

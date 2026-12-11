@@ -17,8 +17,8 @@ Compiler workarounds must be documented, narrowly scoped and reproducible.
 
 ## Development setup
 
-Use the official NOX `2.2.126` release pinned to source commit
-`2dae3dc90efb98608c61061fe3f5c51f66638176`. Keep it isolated if your system
+Use the official NOX `2.9.0` release pinned to source commit
+`cb2ce843d2161ad12b8f2fc0193de20fbdeaebca`. Keep it isolated if your system
 uses another NOX version.
 
 ```sh
@@ -28,7 +28,7 @@ noxc version --build-info
 bash scripts/run-ci-core.sh
 ```
 
-The output must identify `noxc 2.2.126` and the pinned commit. The core script
+The output must identify `noxc 2.9.0` and the pinned commit. The core script
 runs both QBE and LLVM paths, source/module checks, unit/property/security/golden
 tests, stress tests, examples and the downstream package-import probe.
 

@@ -56,6 +56,18 @@ class OtlpWriter:
         self.reserve(field, 8)
         self.wire.double(field, value)
 
+    def packed_fixed64(self, field: int, values: list[int]) -> None:
+        if len(values) > 0:
+            size: int = len(values) * 8
+            self.reserve(field, varint_size(size) + size)
+            self.wire.packed_fixed64(field, values)
+
+    def packed_doubles(self, field: int, values: list[float]) -> None:
+        if len(values) > 0:
+            size: int = len(values) * 8
+            self.reserve(field, varint_size(size) + size)
+            self.wire.packed_doubles(field, values)
+
     def text(self, field: int, value: str) -> None:
         size: int = nox.strings.byte_len(value)
         self.reserve(field, varint_size(size) + size)

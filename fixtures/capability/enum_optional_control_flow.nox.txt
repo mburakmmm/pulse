@@ -1,0 +1,15 @@
+enum Mode:
+    First
+    Second
+    Disabled
+
+def count(values: list[int] | None, mode: Mode = Mode.First) -> int:
+    if values is None:
+        values = [1, 2]
+    match mode:
+        case Mode.First | Mode.Second:
+            return len(values)
+        case Mode.Disabled:
+            return 0
+
+print(count(None))
