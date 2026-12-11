@@ -92,16 +92,19 @@ def retry_after_ms(headers: dict[str, str], now_ms: int) -> int | None:
             header = headers[name]
     if header is None:
         return None
-    # NOX joins repeated streaming header values with LF.
-    if "\n" in header:
-        return MAX_DELAY_MS
     size: int = nox.strings.byte_len(header)
     if size > 128:
         return MAX_DELAY_MS
+    repeated: bool = False
     for index in range(size):
         byte: int = nox.strings.byte_at(header, index)
-        if byte != 9 and (byte < 32 or byte > 126):
+        if byte == 10:
+            repeated = True
+        elif byte != 9 and (byte < 32 or byte > 126):
             return None
+    # NOX joins repeated streaming values with LF. CRLF remains malformed.
+    if repeated:
+        return MAX_DELAY_MS
     value: str = trim_ows(header)
     if value == "":
         return None

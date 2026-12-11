@@ -189,6 +189,8 @@ too_large: ExportResult = classify_response_at(HttpResponse(503, "", {"Retry-Aft
 nox.test.assert_eq_int(export_retry_after_ms(too_large), 9223372036854775807, "huge delays cannot wrap into early retries")
 duplicate: ExportResult = classify_response_at(HttpResponse(429, "", {"Retry-After": "1", "retry-after": "2"}), now_ms)
 nox.test.assert_eq_int(export_retry_after_ms(duplicate), 9223372036854775807, "visible duplicates cannot cause early retries")
+joined: ExportResult = classify_response_at(HttpResponse(429, "", {"Retry-After": "1\n2"}), now_ms)
+nox.test.assert_eq_int(export_retry_after_ms(joined), 9223372036854775807, "stream-joined duplicates cannot cause early retries")
 for value in ["-1", "2.5", "2\r\n", "Sun, 31 Feb 2026 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 UTC"]:
     assert_failure(classify_response_at(HttpResponse(503, "", {"Retry-After": value}), now_ms), ErrorKind.Unavailable)
 assert_failure(classify_response_at(HttpResponse(401, "", {"Retry-After": "1"}), now_ms), ErrorKind.Permanent)

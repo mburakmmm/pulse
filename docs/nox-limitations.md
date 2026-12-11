@@ -354,7 +354,7 @@ TaskLocal handoff and HTTP handler quiescence still have design constraints.
 
 ### NOX-TYPE-007 — Object identity operator is limited to None tests
 
-- Status: `DESIGN-LIMIT`, reproduced on NOX 2.2.126. `noxc check`
+- Status: `DESIGN-LIMIT`, re-verified on NOX 2.9.0. `noxc check`
   rejects `first is second` because `is` only accepts `None`. Replacing the
   expression with `first == second` reports `True` for the two equal-valued
   instances on QBE and LLVM.
@@ -454,7 +454,7 @@ TaskLocal handoff and HTTP handler quiescence still have design constraints.
 
 ### NOX-TASKLOCAL-003 — TaskLocal element types are restricted
 
-- Status: `DESIGN-LIMIT` on 2.2.126. `noxc check` rejects
+- Status: `DESIGN-LIMIT`, re-verified on 2.9.0. `noxc check` rejects
   `local: TaskLocal[int] = TaskLocal[int]()` with `TypeMismatch`.
   Supported payloads include classes, strings, lists and dictionaries.
 - Pulse behavior: if a convenience layer is added, store one typed context class;
@@ -503,10 +503,12 @@ TaskLocal handoff and HTTP handler quiescence still have design constraints.
 - Pulse requirement: a future file exporter must validate destinations against
   configured roots before opening files.
 
-### NOX-FIBER-001 — The default hosted fiber stack is 192 KiB
+### NOX-FIBER-001 — Hosted fiber stack size and growth
 
-- Status: `DESIGN-LIMIT` confirmed by [2.2.107's runtime source](https://github.com/mburakmmm/nox-lang/blob/v2.2.107/runtime/async_rt/fiber.zig).
-  Internal workers may use explicitly sized stacks.
+- Status: `DESIGN-LIMIT` with updated bounds. NOX 2.3.0 introduced growable
+  Unix stacks on supported hosted targets and an 8 MiB Windows hosted stack.
+  The [2.9.0 runtime source](https://github.com/mburakmmm/nox-lang/blob/v2.9.0/runtime/async_rt/fiber.zig)
+  retains a fixed initial stack and enables guarded growth when supported.
 - Pulse behavior: parsers and encoders are iterative and enforce message/depth limits.
   Compression is whole-buffer and therefore receives explicit payload bounds.
 
