@@ -206,7 +206,7 @@ TaskLocal handoff and HTTP handler quiescence still have design constraints.
   writer.packed_doubles(2, [2.5])
   ```
 
-- Pulse consequence: Histogram bucket counts and explicit bounds use valid
+- Historical Pulse behavior: Histogram bucket counts and explicit bounds used valid
   unpacked protobuf fields. Independently decoded values match the packed
   reference fixture on QBE and LLVM. The payload budget counts the actual
   serialized bytes.
@@ -542,7 +542,7 @@ TaskLocal handoff and HTTP handler quiescence still have design constraints.
 - Source evidence: `runtime/stdlib_shims/http_stream.zig` stores each
   response field in a dictionary keyed by its original name. Repeated
   fields with the same name and casing become a single dictionary entry.
-- Pulse behavior: differing case variants remain detectable when NOX
+- Historical Pulse behavior: differing case variants remained detectable when NOX
   returns separate entries. A visible duplicate `Retry-After` suppresses
   automatic retry within the configured budget.
 
@@ -558,8 +558,8 @@ TaskLocal handoff and HTTP handler quiescence still have design constraints.
   a connection by URL and uses the NOX dialer's direct IP literal path
   for literal hosts.
 - Pulse behavior: OTLP keeps bounded streamed reads and offers an exact
-  IP-literal endpoint allowlist. Trusted hostnames use the application's
-  DNS and egress policy.
+  IP-literal endpoint allowlist. A trusted hostname can use a configured
+  dial address via `NoxOtlpHttpTransport(connect_ip=...)`.
 
 ### NOX-HTTP-004 — Public HTTP server bind address was not configurable
 

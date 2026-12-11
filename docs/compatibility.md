@@ -12,6 +12,7 @@ the [platform matrix](platform-support.md) for remote evidence.
 | Exact source commit | `cb2ce843d2161ad12b8f2fc0193de20fbdeaebca` | Release tag and compiler build identity |
 | Compiler build identity | same commit | `noxc version --build-info` |
 | Audited compiler SHA-256 | `502905ef3340154eb65ef685b84f784a853d5135e0693a5a554ae5ccdb6f26a1` | Official macOS ARM64 release binary |
+| Audited release archive SHA-256 | `085091f4d981417bad89130e69a03d29809d2e06f4057ca46e277094fd4f61ad` | Official macOS ARM64 archive |
 | Compiler toolchain | Zig `0.16.0`, `aarch64-macos`, `ReleaseFast` | build-info output |
 | Test installation | Isolated, checksum-verified release archives locally and in CI | Installed macOS ARM64 binary matches the official archive |
 | Profile | `hosted` | Required for clock, network, filesystem and secure entropy |
@@ -352,10 +353,30 @@ covers the release history summarized below.
 
 The framework probes build and execute on LLVM and QBE. The HTTP audit
 verifies an explicit IP override while preserving the HTTP authority and
-tests real same-name duplicate `Retry-After` headers over the wire. The
-metric encoder uses `Writer.packed_fixed64` and `Writer.packed_doubles`
-with the same serialized-byte budget. The package probe exercises a
-dependency alias and lockfile on both backends.
+tests real same-name duplicate `Retry-After` headers over the wire. A
+separate local probe used NOX `stream(connect_ip="127.0.0.1", ca_file=...)`
+with a loopback certificate for `pulse-collector.invalid`. Both backends
+accepted that URL hostname and rejected `wrong.invalid` on the same
+address with the same trusted certificate. The Pulse transport uses NOX's
+default trust store. The metric encoder uses `Writer.packed_fixed64` and `Writer.packed_doubles`
+with the same serialized-byte budget. LLVM and QBE both emit the exact
+vendored protoc fixture bytes. The package probe exercises a dependency
+alias and lockfile on both backends. The checksum-verified Collector
+0.166.0 accepts cumulative and delta metrics and verifies recovery after
+a 60-second outage on both backends.
+
+Locally, `bash scripts/run-ci-core.sh` passed on macOS ARM64. Each
+backend executed 10 smoke, 35 unit, 2 security, 3 property and 1 fuzz files,
+plus the focused gates, process-hop integration, examples and package import.
+
+[CI #64](https://github.com/mburakmmm/pulse/actions/runs/48776957878)
+passed the independent protobuf and Collector checks and exposed a
+`Retry-After` regression in the core suite. The parser now rejects CRLF
+as malformed while treating NOX's LF-joined values as duplicate hints.
+[CI #65](https://github.com/mburakmmm/pulse/actions/runs/48777628784)
+passed all ten jobs for `2c74f944dc513751cbbd3563f46e61c79376df92`
+after the fix, including four-platform core, Unix capability audits,
+independent protobuf, Collector and promtool.
 
 ## Pin migration — NOX 2.2.126
 
@@ -798,6 +819,10 @@ Collector 0.166.0 verified both observable OTLP Sum points, including
 monotonicity, value, source timestamp ordering and aggregation temporality,
 for LLVM and QBE. The conformance run exercises cumulative identity, gzip
 cumulative and gzip delta export.
+
+[CI #65](https://github.com/mburakmmm/pulse/actions/runs/48777628784)
+re-verified the observable sum suite on the NOX 2.9.0 core matrix and
+the real Linux x64 Collector.
 
 ## Remaining audit work
 

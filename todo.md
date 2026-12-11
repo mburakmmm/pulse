@@ -483,8 +483,14 @@ Bağımlılık: `v0.2.0`, `v0.8.0`.
 - [x] Kümülatif restart semantiği doğrulandı. Yeni sağlayıcı kendi başlangıcı ve yeni sayaç toplamıyla başlıyor.
 - [x] Kümülatif Prometheus ve OTLP okumaları aynı toplamları bağımsız toplama zamanlarıyla görüyor.
 - [x] ObservableGauge tek sahipli sağlayıcıda bir tamsayı noktası ve işbirlikçi callback süresiyle çalışıyor. LLVM ve QBE’de ayrı okuyucular, iptal, kapanış, gizlilik ve geç örnekler doğrulandı. [CI #62](https://github.com/mburakmmm/pulse/actions/runs/47670284983)
-- [x] ObservableCounter ve ObservableUpDownCounter kaynak başlangıç zamanıyla tek sahipli sağlayıcıda çalışıyor. LLVM ve QBE’de kümülatif ve delta sonuçları, zamanında ve geç fark edilen sıfırlamalar ve gizlilik doğrulandı.
+- [x] ObservableCounter ve ObservableUpDownCounter kaynak başlangıç zamanıyla tek sahipli sağlayıcıda çalışıyor. LLVM ve QBE’de kümülatif ve delta sonuçları, zamanında ve geç fark edilen sıfırlamalar ve gizlilik doğrulandı. [CI #65](https://github.com/mburakmmm/pulse/actions/runs/48777628784)
 - [ ] Exemplars yalnız gerçek sampled context, bounded reservoir ve privacy policy ile.
+  - [ ] İlk dilimde opt-in histogram kaydı için açık `TelemetryContext`
+        ve ölçüm anındaki gerçek zamanı kullan. Her seri ve kovada en fazla
+        bir gözlem sakla. Filtrelenmiş öznitelikleri yalnız açık izinle ekle.
+  - [ ] Örnekleri ilgili kümülatif veya delta zaman aralığında doğrula.
+        İki okuyucu ve başarısız dışa aktarım testleriyle bağımsızlığı koru.
+        [Sabit OpenTelemetry SDK sözleşmesi](https://github.com/open-telemetry/opentelemetry-specification/blob/18c5c1706e346fec3bdb5e135a6e3a78f461e586/specification/metrics/sdk.md#exemplar)
 - [ ] Uygulanmayan advanced feature'ları açıkça `unsupported` işaretle.
 
 Çıkış kapısı:
@@ -818,7 +824,7 @@ Commit/tag:
 - [x] Resmî 2.9.0 arşivini, kurulu ikilinin checksum eşitliğini ve dört CI hedefinin sürüm varlıklarını doğrula.
 - [x] Ara sürümleri incele ve kapatılan NOX maddelerini tekrarlanabilir LLVM/QBE testleriyle [limitasyon kaydına](docs/nox-limitations.md) işle.
 - [x] Paketli OTLP histogram alanlarını, yinelenen `Retry-After` korumasını ve isteğe bağlı akış hedefi IP sabitlemesini entegre et.
-- [ ] 2.9.0 pinli dört platform CI sonucunu [platform matrisine](docs/platform-support.md) ekle.
+- [x] 2.9.0 pinli dört platform CI sonucunu [platform matrisine](docs/platform-support.md) ekle. [CI #65](https://github.com/mburakmmm/pulse/actions/runs/48777628784)
 
 #### NOX 2.2.126 entegrasyonu — 2026-11-30
 

@@ -6,10 +6,13 @@ compiler and both required backends.
 
 ## Matrix evidence
 
-The workflow now selects NOX 2.9.0. The table below describes the last
-recorded four-platform baseline on NOX 2.2.126.
+NOX 2.9.0 passed all ten jobs in
+[CI run #65](https://github.com/mburakmmm/pulse/actions/runs/48777628784)
+on commit `2c74f944dc513751cbbd3563f46e61c79376df92`. The core matrix
+executed LLVM and QBE on all four targets. The independent protobuf,
+real Collector and promtool gates passed on Linux x64.
 
-NOX 2.2.126 passed all nine jobs in
+The previous NOX 2.2.126 baseline passed all nine jobs in
 [CI run #27](https://github.com/mburakmmm/pulse/actions/runs/46459120337)
 on commit `228b96d171f2f660ce532db76f262015b1b78a9a`. The core jobs include
 tracing, W3C conformance, signed-zero series keys, and the NOX optional

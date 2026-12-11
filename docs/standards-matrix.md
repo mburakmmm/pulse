@@ -4,7 +4,7 @@ Status: The vendored schemas and Collector verification cover OTLP/HTTP traces a
 
 | Contract | Exact version / commit | Pulse surface | Status |
 |---|---|---|---|
-| NOX language and stdlib | `2.2.126`, `2dae3dc90efb98608c61061fe3f5c51f66638176` | All modules | Pinned with QBE/LLVM regressions and exact build identity |
+| NOX language and stdlib | `2.9.0`, `cb2ce843d2161ad12b8f2fc0193de20fbdeaebca` | All modules | Pinned with QBE/LLVM regressions and exact build identity |
 | OpenTelemetry specification | `v1.62.0`, `18c5c1706e346fec3bdb5e135a6e3a78f461e586` | API/SDK semantics and Prometheus unit translation | Pinned; metric-name unit table/rate/annotation rules implemented |
 | OTLP protocol/protobuf | `v1.11.1`, `b3f75588eb23c5fca62264edd05d382de49beb1a` | Traces and metrics encoding | Vendored service schemas and imports with SHA-256 checksums. Independent fixtures verified with protoc 36.2. |
 | OpenTelemetry Collector | `v0.166.0` | OTLP/HTTP traces and cumulative and delta metrics | Official archives verified by SHA-256. Collector-written JSON checks both signals, both metric temporalities and trace recovery after a 60-second outage. |
